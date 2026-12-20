@@ -4,6 +4,14 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-12-20
+
+### Added
+- **GitHub Auto-Updater (`src-tauri/src/updater.rs`, `Settings -> GitHub Updates`, Status Bar & Update Banner):**
+  - Automatically checks `https://api.github.com/repos/kekih/velox-ide/releases/latest` on IDE startup (configurable via `autoCheckUpdates` toggle) and manually via the **GitHub Updates** settings tab or the Status Bar version pill.
+  - Shows a live update banner with release notes and download progress bar when a newer release tag is published on GitHub.
+  - Downloads and launches the matching platform package: `*-setup.exe` / `*.msi` on Windows, or `.AppImage` (in-place replacement + relaunch) / `.deb` on Linux, exiting cleanly so the installer updates files without lock conflicts.
+
 ## [0.4.1] - 2026-12-20
 
 ### Added

@@ -9,6 +9,7 @@ import type {
   McpServerSnapshot,
   QuickFileItem,
   SearchMatch,
+  UpdateCheckResult,
 } from "../types";
 
 export async function pickWorkspaceFolder(): Promise<string | null> {
@@ -231,4 +232,11 @@ export const javaApi = {
     javaHomeOverride?: string | null;
   }) => invoke<string>("java_run_action", args),
   stopRun: (runId: string) => invoke<void>("java_stop_run", { runId }),
+};
+
+export const updaterApi = {
+  currentVersion: () => invoke<string>("updater_current_version"),
+  checkGithub: () => invoke<UpdateCheckResult>("updater_check_github"),
+  downloadAndInstall: (downloadUrl: string, assetName: string) =>
+    invoke<void>("updater_download_and_install", { downloadUrl, assetName }),
 };

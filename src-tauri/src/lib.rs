@@ -6,6 +6,7 @@ mod lsp;
 mod mcp;
 mod settings;
 mod terminal;
+mod updater;
 
 use ai::AiState;
 use java::JavaRunState;
@@ -65,6 +66,9 @@ pub fn run() {
             java::java_create_project,
             java::java_run_action,
             java::java_stop_run,
+            updater::updater_current_version,
+            updater::updater_check_github,
+            updater::updater_download_and_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Velox IDE");

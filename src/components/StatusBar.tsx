@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookOpen,
   Coffee,
+  Download,
   GitBranch,
   Layers,
   Settings,
@@ -22,7 +23,10 @@ interface StatusBarProps {
   errorCount: number;
   warningCount: number;
   statusMessage: string | null;
+  currentVersion: string;
+  updateAvailableVersion: string | null;
   onToggleMode: () => void;
+  onInstallOrCheckUpdate: () => void;
   onToggleTerminal: () => void;
   onOpenProblems: () => void;
   onOpenGit: () => void;
@@ -42,7 +46,10 @@ export function StatusBar({
   errorCount,
   warningCount,
   statusMessage,
+  currentVersion,
+  updateAvailableVersion,
   onToggleMode,
+  onInstallOrCheckUpdate,
   onToggleTerminal,
   onOpenProblems,
   onOpenGit,
@@ -121,6 +128,22 @@ export function StatusBar({
         >
           <BookOpen size={12} />
           <span>Guides</span>
+        </button>
+        <button
+          className={`status-item clickable ${updateAvailableVersion ? "status-update-pill" : ""}`}
+          onClick={onInstallOrCheckUpdate}
+          title={
+            updateAvailableVersion
+              ? `Доступно обновление v${updateAvailableVersion} — нажмите для проверки/установки`
+              : `Velox IDE v${currentVersion} — проверить обновления на GitHub`
+          }
+        >
+          <Download size={12} />
+          <span>
+            {updateAvailableVersion
+              ? `Update v${updateAvailableVersion}`
+              : `v${currentVersion}`}
+          </span>
         </button>
         <button
           className="status-item clickable"

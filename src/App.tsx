@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import {
   BookOpen,
   Coffee,
+  Download,
   FilePlus2,
   FolderOpen,
   GitCompare,
@@ -15,7 +16,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { fsApi, gitApi, javaApi, lspApi, mcpApi, pickWorkspaceFolder } from "./api/tauri";
+import { fsApi, gitApi, javaApi, lspApi, mcpApi, pickWorkspaceFolder, updaterApi } from "./api/tauri";
 import { ActivityBar } from "./components/ActivityBar";
 import { AiPanel } from "./components/AiPanel";
 import { CodeEditor } from "./components/CodeEditor";
@@ -57,6 +58,8 @@ import type {
   QuickFileItem,
   SidebarView,
   TerminalTab,
+  UpdateCheckResult,
+  UpdaterProgressEvent,
   VeloxSettings,
 } from "./types";
 import { FileIcon } from "./utils/icons";
@@ -148,6 +151,13 @@ export function App() {
   const [generateModalOpen, setGenerateModalOpen] = useState(false);
   const [searchEverywhereOpen, setSearchEverywhereOpen] = useState(false);
 
+  const [currentVersion, setCurrentVersion] = useState("0.4.2");
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdaterProgressEvent | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
+
   const toastTimerRef = useRef<number | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
@@ -164,11 +174,6 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void loadPersistedSettings().then((loaded) => {
-      setSettings(loaded);
-      applyThemeToDocument(loaded);
-      applyCustomCssToDocument(loaded);
-    });
     void refreshMcpServers();
   }, [refreshMcpServers]);
 
@@ -230,6 +235,86 @@ export function App() {
       setStatusMessage(null);
     }, 4000);
   }, []);
+
+  const checkForUpdates = useCallback(
+    async (silent: boolean) => {
+      setCheckingUpdate(true);
+      setUpdateError(null);
+      try {
+        const res = await updaterApi.checkGithub();
+        setUpdateInfo(res);
+        setCurrentVersion(res.currentVersion);
+        if (res.updateAvailable) {
+          setDismissedUpdateBanner(false);
+          if (!silent) {
+            notify(`Доступно обновление Velox IDE v${res.latestVersion}!`);
+          }
+        } else if (!silent) {
+          notify(`Установлена последняя версия (v${res.currentVersion})`);
+        }
+      } catch (err) {
+        const msg = String(err);
+        setUpdateError(msg);
+        if (!silent) {
+          notify(`Ошибка проверки обновлений: ${msg}`);
+        }
+      } finally {
+        setCheckingUpdate(false);
+      }
+    },
+    [notify]
+  );
+
+  const installAvailableUpdate = useCallback(async () => {
+    if (!updateInfo?.downloadUrl || !updateInfo?.assetName) {
+      notify("Для вашей ОС не найден установщик в релизе GitHub.");
+      return;
+    }
+    setUpdateError(null);
+    setUpdateProgress({
+      downloaded: 0,
+      total: updateInfo.assetSize ?? 0,
+      percent: 0,
+      stage: "Загрузка обновления с GitHub...",
+    });
+    try {
+      await updaterApi.downloadAndInstall(
+        updateInfo.downloadUrl,
+        updateInfo.assetName
+      );
+    } catch (err) {
+      const msg = String(err);
+      setUpdateError(msg);
+      setUpdateProgress(null);
+      notify(`Ошибка обновления: ${msg}`);
+    }
+  }, [updateInfo, notify]);
+
+  useEffect(() => {
+    let unlistenProg: (() => void) | undefined;
+    void listen<UpdaterProgressEvent>("updater-progress", (ev) => {
+      setUpdateProgress(ev.payload);
+    }).then((fn) => {
+      unlistenProg = fn;
+    });
+    void updaterApi
+      .currentVersion()
+      .then((v) => setCurrentVersion(v))
+      .catch(() => {});
+
+    void loadPersistedSettings().then((loaded) => {
+      setSettings(loaded);
+      applyThemeToDocument(loaded);
+      applyCustomCssToDocument(loaded);
+      if (loaded.autoCheckUpdates) {
+        void checkForUpdates(true);
+      }
+    });
+
+    return () => {
+      unlistenProg?.();
+    };
+  }, [checkForUpdates]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -1430,6 +1515,51 @@ export function App() {
         settings.ideMode === "idea" ? "idea-mode" : ""
       }`}
     >
+      {updateInfo?.updateAvailable && !dismissedUpdateBanner && (
+        <div className="update-banner">
+          <div className="update-banner-left">
+            <Download size={14} color="var(--accent)" />
+            <strong>
+              Доступно обновление Velox IDE v{updateInfo.latestVersion}
+            </strong>
+            <span>(текущая v{updateInfo.currentVersion})</span>
+            {updateProgress && (
+              <span className="update-banner-progress">
+                {updateProgress.stage} ({Math.round(updateProgress.percent)}%)
+              </span>
+            )}
+          </div>
+          <div className="update-banner-actions">
+            {updateInfo.downloadUrl ? (
+              <button
+                className="primary-btn"
+                disabled={Boolean(updateProgress)}
+                onClick={() => void installAvailableUpdate()}
+              >
+                {updateProgress
+                  ? `Загрузка ${Math.round(updateProgress.percent)}%`
+                  : "Обновить и перезапустить"}
+              </button>
+            ) : (
+              <a
+                className="secondary-btn"
+                href={updateInfo.htmlUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Открыть релиз на GitHub
+              </a>
+            )}
+            <button
+              className="icon-btn"
+              onClick={() => setDismissedUpdateBanner(true)}
+              title="Скрыть баннер"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+      )}
       {settings.ideMode === "idea" && (
         <IdeaToolbar
           workspacePath={workspacePath}
@@ -1726,6 +1856,12 @@ export function App() {
               ) : activeTab.kind === "settings" ? (
                 <SettingsView
                   settings={settings}
+                  updateInfo={updateInfo}
+                  checkingUpdate={checkingUpdate}
+                  updateProgress={updateProgress}
+                  updateError={updateError}
+                  onCheckUpdates={() => void checkForUpdates(false)}
+                  onInstallUpdate={() => void installAvailableUpdate()}
                   onUpdateSettings={updateSettings}
                   onNotify={notify}
                 />
@@ -1846,7 +1982,19 @@ export function App() {
           errorCount={errorCount}
           warningCount={warningCount}
           statusMessage={statusMessage}
+          currentVersion={currentVersion}
+          updateAvailableVersion={
+            updateInfo?.updateAvailable ? updateInfo.latestVersion : null
+          }
           onToggleMode={() => toggleIdeMode()}
+          onInstallOrCheckUpdate={() => {
+            if (updateInfo?.updateAvailable) {
+              setDismissedUpdateBanner(false);
+              openSettingsTab();
+            } else {
+              void checkForUpdates(false);
+            }
+          }}
           onToggleTerminal={() => {
             setBottomPanelMode("terminal");
             setBottomPanelOpen((v) => !v);

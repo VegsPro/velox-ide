@@ -2840,3 +2840,104 @@ button:disabled {
   background: var(--accent-soft);
   color: var(--accent);
 }
+
+/* ============================================================================
+   GitHub Auto-Updater Banner, Progress & Settings Status Card
+   ============================================================================ */
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 14px;
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.16), rgba(16, 185, 129, 0.12));
+  border-bottom: 1px solid var(--accent);
+  font-size: 12.5px;
+  z-index: 25;
+}
+
+.update-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.update-banner-progress {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-update-pill {
+  color: #4ade80 !important;
+  font-weight: 600;
+}
+
+.update-status-card {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-root);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.update-status-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.update-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.update-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 120ms linear;
+}
+
+.update-error-text {
+  color: var(--red);
+  font-size: 12px;
+}
+
+.update-ok-text {
+  color: var(--green);
+  font-size: 12.5px;
+}
+
+.update-notes-box {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  color: var(--text-secondary);
+}

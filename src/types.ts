@@ -237,6 +237,7 @@ export interface VeloxSettings {
   aiAutoApproveSafeTools: boolean;
 
   mcpServers: McpServerConfig[];
+  autoCheckUpdates: boolean;
 }
 
 export interface LspDiagnosticItem {
@@ -260,4 +261,24 @@ export interface DocumentSymbolItem {
 export interface LspServerInfo {
   serverKey: string;
   command: string;
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseName: string;
+  notes: string;
+  htmlUrl: string;
+  publishedAt: string;
+  assetName: string | null;
+  downloadUrl: string | null;
+  assetSize: number | null;
+}
+
+export interface UpdaterProgressEvent {
+  downloaded: number;
+  total: number;
+  percent: number;
+  stage: string;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Cpu,
+  Download,
   FileJson,
   FolderTree,
   Image,
@@ -31,6 +32,8 @@ import type {
   TerminalThemeId,
   ThemeId,
   UiDensity,
+  UpdateCheckResult,
+  UpdaterProgressEvent,
   VeloxSettings,
 } from "../types";
 import { resetLspCache } from "../utils/lspClient";
@@ -38,6 +41,12 @@ import { DEFAULT_SETTINGS, mergeSettings } from "../utils/settingsStore";
 
 interface SettingsViewProps {
   settings: VeloxSettings;
+  updateInfo: UpdateCheckResult | null;
+  checkingUpdate: boolean;
+  updateProgress: UpdaterProgressEvent | null;
+  updateError: string | null;
+  onCheckUpdates: () => void;
+  onInstallUpdate: () => void;
   onUpdateSettings: (next: VeloxSettings) => void;
   onNotify: (msg: string) => void;
 }
@@ -51,6 +60,7 @@ type SettingsCategory =
   | "terminal"
   | "ai"
   | "lsp"
+  | "updates"
   | "json";
 
 const ACCENT_SWATCHES = [
@@ -127,6 +137,12 @@ const AI_PRESETS: Array<{
 
 export function SettingsView({
   settings,
+  updateInfo,
+  checkingUpdate,
+  updateProgress,
+  updateError,
+  onCheckUpdates,
+  onInstallUpdate,
   onUpdateSettings,
   onNotify,
 }: SettingsViewProps) {
@@ -202,6 +218,7 @@ export function SettingsView({
     { id: "terminal", label: "Terminal", icon: <Terminal size={15} /> },
     { id: "ai", label: "AI & Autocomplete", icon: <Sparkles size={15} /> },
     { id: "lsp", label: "LSP & Intelligence", icon: <Cpu size={15} /> },
+    { id: "updates", label: "GitHub Updates", icon: <Download size={15} /> },
     { id: "json", label: "settings.json", icon: <FileJson size={15} /> },
   ];
 
@@ -1590,6 +1607,99 @@ export function SettingsView({
                         <code>{s.command}</code>
                       </div>
                     ))
+                  )}
+                </div>
+              </section>
+            )}
+
+          {(q || category === "updates") &&
+            matchesFilter("update", "github", "version", "release", "обновлен") && (
+              <section className="settings-section">
+                <div className="settings-section-head">
+                  <h3>Автообновление через GitHub (kekih/velox-ide)</h3>
+                  <button
+                    className="secondary-btn"
+                    disabled={checkingUpdate || Boolean(updateProgress)}
+                    onClick={onCheckUpdates}
+                  >
+                    <RefreshCw size={13} />
+                    <span>
+                      {checkingUpdate ? "Проверка..." : "Проверить обновления"}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      Проверять обновления автоматически при запуске
+                    </div>
+                    <div className="setting-desc">
+                      Запрашивает последний релиз в GitHub Releases (`kekih/velox-ide`) при старте IDE.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.autoCheckUpdates}
+                    onChange={(e) =>
+                      patch("autoCheckUpdates", e.target.checked)
+                    }
+                  />
+                </div>
+
+                <div className="update-status-card">
+                  <div className="update-status-top">
+                    <div>
+                      <strong>
+                        Текущая версия: v{updateInfo?.currentVersion ?? "0.4.2"}
+                      </strong>
+                      {updateInfo && (
+                        <div className="setting-desc">
+                          Последний релиз на GitHub:{" "}
+                          <code>v{updateInfo.latestVersion}</code>
+                        </div>
+                      )}
+                    </div>
+                    {updateInfo?.updateAvailable && updateInfo.downloadUrl && (
+                      <button
+                        className="primary-btn"
+                        disabled={Boolean(updateProgress)}
+                        onClick={onInstallUpdate}
+                      >
+                        <Download size={13} />
+                        <span>
+                          {updateProgress
+                            ? `${Math.round(updateProgress.percent)}%`
+                            : `Обновить до v${updateInfo.latestVersion}`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  {updateProgress && (
+                    <div className="update-progress-wrap">
+                      <div className="update-progress-track">
+                        <div
+                          className="update-progress-fill"
+                          style={{ width: `${updateProgress.percent}%` }}
+                        />
+                      </div>
+                      <small>{updateProgress.stage}</small>
+                    </div>
+                  )}
+
+                  {updateError && (
+                    <div className="update-error-text">{updateError}</div>
+                  )}
+
+                  {updateInfo && !updateInfo.updateAvailable && !updateError && (
+                    <div className="update-ok-text">
+                      У вас установлена самая актуальная версия Velox IDE.
+                    </div>
+                  )}
+
+                  {updateInfo?.notes && (
+                    <pre className="update-notes-box">{updateInfo.notes}</pre>
                   )}
                 </div>
               </section>

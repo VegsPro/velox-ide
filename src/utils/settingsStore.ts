@@ -100,6 +100,7 @@ export const DEFAULT_SETTINGS: VeloxSettings = {
   aiAutoApproveSafeTools: true,
 
   mcpServers: [],
+  autoCheckUpdates: true,
 };
 
 export function mergeSettings(
