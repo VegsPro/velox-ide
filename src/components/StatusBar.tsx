@@ -1,4 +1,10 @@
-import { GitBranch, Terminal } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  GitBranch,
+  Settings,
+  Terminal,
+} from "lucide-react";
 
 interface StatusBarProps {
   workspacePath: string | null;
@@ -6,10 +12,15 @@ interface StatusBarProps {
   isGitRepo: boolean;
   cursorLine: number;
   cursorCol: number;
+  tabSize: number;
   languageLabel: string;
+  errorCount: number;
+  warningCount: number;
   statusMessage: string | null;
   onToggleTerminal: () => void;
+  onOpenProblems: () => void;
   onOpenGit: () => void;
+  onOpenSettings: () => void;
 }
 
 export function StatusBar({
@@ -18,10 +29,15 @@ export function StatusBar({
   isGitRepo,
   cursorLine,
   cursorCol,
+  tabSize,
   languageLabel,
+  errorCount,
+  warningCount,
   statusMessage,
   onToggleTerminal,
+  onOpenProblems,
   onOpenGit,
+  onOpenSettings,
 }: StatusBarProps) {
   const folderName = workspacePath
     ? workspacePath.split("/").pop() || workspacePath
@@ -40,6 +56,19 @@ export function StatusBar({
             <span>{branch || "HEAD"}</span>
           </button>
         )}
+        <button
+          className="status-item clickable"
+          onClick={onOpenProblems}
+          title="Open Problems Panel"
+        >
+          <AlertCircle size={12} color={errorCount > 0 ? "var(--red)" : undefined} />
+          <span>{errorCount}</span>
+          <AlertTriangle
+            size={12}
+            color={warningCount > 0 ? "var(--yellow)" : undefined}
+          />
+          <span>{warningCount}</span>
+        </button>
         {statusMessage && <span className="status-toast">{statusMessage}</span>}
       </div>
 
@@ -47,6 +76,7 @@ export function StatusBar({
         <span className="status-item">
           Ln {cursorLine}, Col {cursorCol}
         </span>
+        <span className="status-item">Spaces: {tabSize}</span>
         <span className="status-item">{languageLabel}</span>
         <span className="status-item">UTF-8</span>
         <button
@@ -56,6 +86,13 @@ export function StatusBar({
         >
           <Terminal size={12} />
           <span>Terminal</span>
+        </button>
+        <button
+          className="status-item clickable"
+          onClick={onOpenSettings}
+          title="Settings (Ctrl+,)"
+        >
+          <Settings size={12} />
         </button>
       </div>
     </footer>

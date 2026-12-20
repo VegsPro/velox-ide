@@ -1,0 +1,994 @@
+import { useEffect, useState } from "react";
+import {
+  Cpu,
+  FileJson,
+  FolderTree,
+  Layout,
+  Palette,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Terminal,
+  Type,
+} from "lucide-react";
+import { lspApi, settingsApi } from "../api/tauri";
+import { THEME_PRESETS } from "../themes";
+import type {
+  FolderArrowStyle,
+  IconPackId,
+  LspServerInfo,
+  SidebarPosition,
+  TerminalCursorStyle,
+  TerminalThemeId,
+  ThemeId,
+  UiDensity,
+  VeloxSettings,
+} from "../types";
+import { resetLspCache } from "../utils/lspClient";
+import { DEFAULT_SETTINGS, mergeSettings } from "../utils/settingsStore";
+
+interface SettingsViewProps {
+  settings: VeloxSettings;
+  onUpdateSettings: (next: VeloxSettings) => void;
+  onNotify: (msg: string) => void;
+}
+
+type SettingsCategory =
+  | "appearance"
+  | "editor"
+  | "icons"
+  | "layout"
+  | "terminal"
+  | "lsp"
+  | "json";
+
+const ACCENT_SWATCHES = [
+  "#3b82f6",
+  "#06b6d4",
+  "#10b981",
+  "#8b5cf6",
+  "#ec4899",
+  "#f59e0b",
+  "#ef4444",
+];
+
+const FONT_PRESETS = [
+  "'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, monospace",
+  "'Cascadia Code', Consolas, monospace",
+  "'Fira Code', monospace",
+  "Consolas, 'Courier New', monospace",
+  "'IBM Plex Mono', monospace",
+  "'Source Code Pro', monospace",
+];
+
+export function SettingsView({
+  settings,
+  onUpdateSettings,
+  onNotify,
+}: SettingsViewProps) {
+  const [category, setCategory] = useState<SettingsCategory>("appearance");
+  const [filter, setFilter] = useState("");
+  const [settingsPath, setSettingsPath] = useState<string>("~/.velox-ide/settings.json");
+  const [jsonDraft, setJsonDraft] = useState(() =>
+    JSON.stringify(settings, null, 2)
+  );
+  const [activeLsp, setActiveLsp] = useState<LspServerInfo[]>([]);
+
+  useEffect(() => {
+    setJsonDraft(JSON.stringify(settings, null, 2));
+  }, [settings]);
+
+  useEffect(() => {
+    void settingsApi.getPath().then(setSettingsPath).catch(() => {});
+    void lspApi.status().then(setActiveLsp).catch(() => {});
+  }, []);
+
+  const patch = <K extends keyof VeloxSettings>(
+    key: K,
+    value: VeloxSettings[K]
+  ) => {
+    onUpdateSettings({ ...settings, [key]: value });
+  };
+
+  const applyJsonDraft = () => {
+    try {
+      const parsed = JSON.parse(jsonDraft) as Partial<VeloxSettings>;
+      const merged = mergeSettings(parsed);
+      onUpdateSettings(merged);
+      onNotify("Applied settings.json");
+    } catch (err) {
+      onNotify(`Invalid JSON: ${String(err)}`);
+    }
+  };
+
+  const resetAll = () => {
+    if (!window.confirm("Reset all Velox IDE settings to defaults?")) return;
+    onUpdateSettings({ ...DEFAULT_SETTINGS });
+    onNotify("Settings reset to defaults");
+  };
+
+  const restartLsp = async () => {
+    for (const srv of activeLsp) {
+      await lspApi.stop(srv.serverKey).catch(() => {});
+    }
+    resetLspCache();
+    const updated = await lspApi.status().catch(() => []);
+    setActiveLsp(updated);
+    onNotify("LSP servers cleared; they will auto-start when editing files.");
+  };
+
+  const q = filter.trim().toLowerCase();
+  const matchesFilter = (...keywords: string[]) => {
+    if (!q) return true;
+    return keywords.some((k) => k.toLowerCase().includes(q));
+  };
+
+  const categories: Array<{
+    id: SettingsCategory;
+    label: string;
+    icon: React.ReactNode;
+  }> = [
+    { id: "appearance", label: "Themes & Colors", icon: <Palette size={15} /> },
+    { id: "editor", label: "Editor & Fonts", icon: <Type size={15} /> },
+    { id: "icons", label: "Icons & Explorer", icon: <FolderTree size={15} /> },
+    { id: "layout", label: "Interface Layout", icon: <Layout size={15} /> },
+    { id: "terminal", label: "Terminal", icon: <Terminal size={15} /> },
+    { id: "lsp", label: "LSP & Intelligence", icon: <Cpu size={15} /> },
+    { id: "json", label: "settings.json", icon: <FileJson size={15} /> },
+  ];
+
+  return (
+    <div className="settings-page">
+      <div className="settings-topbar">
+        <div className="settings-title-block">
+          <h2>Settings &amp; Customization</h2>
+          <span className="settings-path-hint">{settingsPath}</span>
+        </div>
+
+        <div className="settings-topbar-actions">
+          <div className="settings-search-box">
+            <Search size={14} />
+            <input
+              type="text"
+              placeholder="Filter settings..."
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          </div>
+          <button className="secondary-btn" onClick={resetAll}>
+            <RotateCcw size={13} />
+            <span>Reset Defaults</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="settings-body">
+        <nav className="settings-nav">
+          {categories.map((c) => (
+            <button
+              key={c.id}
+              className={`settings-nav-item ${
+                !q && category === c.id ? "active" : ""
+              }`}
+              onClick={() => {
+                setFilter("");
+                setCategory(c.id);
+              }}
+            >
+              {c.icon}
+              <span>{c.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="settings-content">
+          {(q || category === "appearance") &&
+            matchesFilter("theme", "color", "accent", "density", "radius") && (
+              <section className="settings-section">
+                <h3>Themes &amp; Appearance</h3>
+
+                <div className="theme-grid">
+                  {Object.values(THEME_PRESETS).map((preset) => (
+                    <button
+                      key={preset.id}
+                      className={`theme-card ${
+                        settings.theme === preset.id ? "selected" : ""
+                      }`}
+                      onClick={() => patch("theme", preset.id as ThemeId)}
+                    >
+                      <div
+                        className="theme-preview"
+                        style={{
+                          background: preset.bgEditor,
+                          borderColor: preset.borderStrong,
+                        }}
+                      >
+                        <div
+                          className="theme-preview-sidebar"
+                          style={{ background: preset.bgPanel }}
+                        />
+                        <div className="theme-preview-code">
+                          <span style={{ color: preset.syntax.keyword }}>fn</span>{" "}
+                          <span style={{ color: preset.syntax.func }}>velox</span>
+                          <span style={{ color: preset.syntax.operator }}>()</span>
+                        </div>
+                      </div>
+                      <span className="theme-card-name">{preset.name}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Accent Color</div>
+                    <div className="setting-desc">
+                      Primary highlight color for tabs, buttons, cursor, and active borders.
+                    </div>
+                  </div>
+                  <div className="swatch-row">
+                    {ACCENT_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        className={`accent-swatch ${
+                          settings.accentColor.toLowerCase() === hex ? "active" : ""
+                        }`}
+                        style={{ backgroundColor: hex }}
+                        onClick={() => patch("accentColor", hex)}
+                        title={hex}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      className="color-picker"
+                      value={settings.accentColor}
+                      onChange={(e) => patch("accentColor", e.target.value)}
+                      title="Custom hex color"
+                    />
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">UI Density</div>
+                    <div className="setting-desc">
+                      Controls row spacing in file explorer, search, and sidebars.
+                    </div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.uiDensity}
+                    onChange={(e) =>
+                      patch("uiDensity", e.target.value as UiDensity)
+                    }
+                  >
+                    <option value="compact">Compact</option>
+                    <option value="comfortable">Comfortable</option>
+                    <option value="spacious">Spacious</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      Corner Radius ({settings.uiBorderRadius}px)
+                    </div>
+                    <div className="setting-desc">
+                      Roundness of panels, buttons, inputs, and modals.
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={14}
+                    step={1}
+                    value={settings.uiBorderRadius}
+                    onChange={(e) =>
+                      patch("uiBorderRadius", Number(e.target.value))
+                    }
+                  />
+                </div>
+              </section>
+            )}
+
+          {(q || category === "editor") &&
+            matchesFilter(
+              "font",
+              "editor",
+              "tab",
+              "wrap",
+              "autocomplete",
+              "save",
+              "ligature"
+            ) && (
+              <section className="settings-section">
+                <h3>Editor &amp; Typography</h3>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Editor Font Family</div>
+                    <div className="setting-desc">
+                      Choose a preset or enter any installed monospace font stack.
+                    </div>
+                  </div>
+                  <div className="setting-stack">
+                    <select
+                      className="select-input"
+                      value={
+                        FONT_PRESETS.includes(settings.editorFontFamily)
+                          ? settings.editorFontFamily
+                          : "__custom__"
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== "__custom__") {
+                          patch("editorFontFamily", e.target.value);
+                        }
+                      }}
+                    >
+                      {FONT_PRESETS.map((f) => (
+                        <option key={f} value={f}>
+                          {f.split(",")[0].replace(/'/g, "")}
+                        </option>
+                      ))}
+                      <option value="__custom__">Custom...</option>
+                    </select>
+                    <input
+                      type="text"
+                      className="setting-text-input"
+                      value={settings.editorFontFamily}
+                      onChange={(e) => patch("editorFontFamily", e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      Editor Font Size ({settings.editorFontSize}px)
+                    </div>
+                    <div className="setting-desc">
+                      Code font size in pixels.
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={11}
+                    max={24}
+                    step={0.5}
+                    value={settings.editorFontSize}
+                    onChange={(e) =>
+                      patch("editorFontSize", Number(e.target.value))
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      Line Height ({settings.editorLineHeight})
+                    </div>
+                    <div className="setting-desc">
+                      Vertical spacing between lines of code.
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={1.2}
+                    max={2.1}
+                    step={0.05}
+                    value={settings.editorLineHeight}
+                    onChange={(e) =>
+                      patch("editorLineHeight", Number(e.target.value))
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Tab Size</div>
+                    <div className="setting-desc">Spaces inserted per Tab press.</div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.editorTabSize}
+                    onChange={(e) =>
+                      patch("editorTabSize", Number(e.target.value) as 2 | 4 | 8)
+                    }
+                  >
+                    <option value={2}>2 spaces</option>
+                    <option value={4}>4 spaces</option>
+                    <option value={8}>8 spaces</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Word Wrap</div>
+                    <div className="setting-desc">
+                      Wrap long lines inside the viewport.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.editorWordWrap}
+                    onChange={(e) => patch("editorWordWrap", e.target.checked)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Font Ligatures</div>
+                    <div className="setting-desc">
+                      Render programming ligatures (e.g. =&gt;, !==, -&gt;) when supported by the font.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.editorFontLigatures}
+                    onChange={(e) =>
+                      patch("editorFontLigatures", e.target.checked)
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Line Numbers</div>
+                    <div className="setting-desc">Show line numbers in the gutter.</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.editorLineNumbers}
+                    onChange={(e) =>
+                      patch("editorLineNumbers", e.target.checked)
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Highlight Active Line</div>
+                    <div className="setting-desc">
+                      Subtly highlight the line containing the cursor.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.editorHighlightActiveLine}
+                    onChange={(e) =>
+                      patch("editorHighlightActiveLine", e.target.checked)
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Autocomplete Suggestions</div>
+                    <div className="setting-desc">
+                      Show code completion hints while typing.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.editorAutocomplete}
+                    onChange={(e) =>
+                      patch("editorAutocomplete", e.target.checked)
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Auto Save</div>
+                    <div className="setting-desc">
+                      Automatically save modified files after typing stops.
+                    </div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.autoSave}
+                    onChange={(e) =>
+                      patch("autoSave", e.target.value as "off" | "afterDelay")
+                    }
+                  >
+                    <option value="off">Off</option>
+                    <option value="afterDelay">After Delay ({settings.autoSaveDelayMs}ms)</option>
+                  </select>
+                </div>
+              </section>
+            )}
+
+          {(q || category === "icons") &&
+            matchesFilter("icon", "explorer", "folder", "arrow", "badge") && (
+              <section className="settings-section">
+                <h3>Icons &amp; Explorer</h3>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Icon Theme</div>
+                    <div className="setting-desc">
+                      Choose how files and folders look in the Explorer, Tabs, and Quick Open.
+                    </div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.iconPack}
+                    onChange={(e) =>
+                      patch("iconPack", e.target.value as IconPackId)
+                    }
+                  >
+                    <option value="velox-color">Velox Color</option>
+                    <option value="vibrant-badges">Vibrant Badges (TS/RS/PY)</option>
+                    <option value="monochrome">Minimal Monochrome</option>
+                    <option value="minimal-text">No Icons (Text Only)</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Icon Size</div>
+                    <div className="setting-desc">Size of file and folder icons.</div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.iconSize}
+                    onChange={(e) =>
+                      patch(
+                        "iconSize",
+                        e.target.value as "small" | "medium" | "large"
+                      )
+                    }
+                  >
+                    <option value="small">Small</option>
+                    <option value="medium">Medium</option>
+                    <option value="large">Large</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Folder Arrow Style</div>
+                    <div className="setting-desc">
+                      Expand/collapse indicator next to folders.
+                    </div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.folderArrowStyle}
+                    onChange={(e) =>
+                      patch(
+                        "folderArrowStyle",
+                        e.target.value as FolderArrowStyle
+                      )
+                    }
+                  >
+                    <option value="chevron">Chevrons (&gt; / v)</option>
+                    <option value="plusminus">Plus / Minus (+ / -)</option>
+                    <option value="none">Hidden</option>
+                  </select>
+                </div>
+              </section>
+            )}
+
+          {(q || category === "layout") &&
+            matchesFilter(
+              "layout",
+              "sidebar",
+              "activity",
+              "status",
+              "breadcrumbs",
+              "ui"
+            ) && (
+              <section className="settings-section">
+                <h3>Interface Layout</h3>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Sidebar Position</div>
+                    <div className="setting-desc">
+                      Place Explorer, Search, Git, and Outline on the left or right.
+                    </div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.sidebarPosition}
+                    onChange={(e) =>
+                      patch("sidebarPosition", e.target.value as SidebarPosition)
+                    }
+                  >
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      UI Font Size ({settings.uiFontSize}px)
+                    </div>
+                    <div className="setting-desc">
+                      Base font size for menus, sidebar, tabs, and panels.
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={11}
+                    max={16}
+                    step={0.5}
+                    value={settings.uiFontSize}
+                    onChange={(e) =>
+                      patch("uiFontSize", Number(e.target.value))
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Show Activity Bar</div>
+                    <div className="setting-desc">
+                      Display the vertical icon rail next to the sidebar.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.showActivityBar}
+                    onChange={(e) =>
+                      patch("showActivityBar", e.target.checked)
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Show Status Bar</div>
+                    <div className="setting-desc">
+                      Display the bottom status bar with branch, problems, and cursor info.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.showStatusBar}
+                    onChange={(e) => patch("showStatusBar", e.target.checked)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Show File Breadcrumbs</div>
+                    <div className="setting-desc">
+                      Show relative file path bar above the active editor.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.showBreadcrumbs}
+                    onChange={(e) =>
+                      patch("showBreadcrumbs", e.target.checked)
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Show Tab Close Buttons</div>
+                    <div className="setting-desc">
+                      Display close button on editor tabs (middle-click always closes).
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.showTabCloseButtons}
+                    onChange={(e) =>
+                      patch("showTabCloseButtons", e.target.checked)
+                    }
+                  />
+                </div>
+              </section>
+            )}
+
+          {(q || category === "terminal") &&
+            matchesFilter("terminal", "shell", "cursor", "scrollback", "pty") && (
+              <section className="settings-section">
+                <h3>Integrated Terminal</h3>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Shell Profile</div>
+                    <div className="setting-desc">
+                      Applies to newly opened terminal tabs.
+                    </div>
+                  </div>
+                  <div className="setting-stack">
+                    <select
+                      className="select-input"
+                      value={
+                        [
+                          "auto",
+                          "powershell.exe",
+                          "pwsh.exe",
+                          "cmd.exe",
+                          "wsl.exe",
+                          "/bin/bash",
+                          "/bin/zsh",
+                        ].includes(settings.terminalShell)
+                          ? settings.terminalShell
+                          : "__custom__"
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== "__custom__") {
+                          patch("terminalShell", e.target.value);
+                        }
+                      }}
+                    >
+                      <option value="auto">Auto (System Default)</option>
+                      <option value="powershell.exe">Windows PowerShell</option>
+                      <option value="pwsh.exe">PowerShell 7 (pwsh)</option>
+                      <option value="cmd.exe">Command Prompt (cmd)</option>
+                      <option value="wsl.exe">WSL (wsl.exe)</option>
+                      <option value="/bin/bash">Bash (/bin/bash)</option>
+                      <option value="/bin/zsh">Zsh (/bin/zsh)</option>
+                      <option value="__custom__">Custom Executable...</option>
+                    </select>
+                    <input
+                      type="text"
+                      className="setting-text-input"
+                      value={settings.terminalShell}
+                      placeholder="auto or path to shell executable"
+                      onChange={(e) => patch("terminalShell", e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Terminal Color Theme</div>
+                    <div className="setting-desc">
+                      Sync with the IDE theme or pick a standalone terminal palette.
+                    </div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.terminalTheme}
+                    onChange={(e) =>
+                      patch("terminalTheme", e.target.value as TerminalThemeId)
+                    }
+                  >
+                    <option value="sync">Sync with IDE Theme</option>
+                    <option value="midnight">Velox Midnight</option>
+                    <option value="matrix">Matrix Green</option>
+                    <option value="solarized">Solarized Dark</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Terminal Font Family</div>
+                    <div className="setting-desc">Monospace font used in xterm.js.</div>
+                  </div>
+                  <input
+                    type="text"
+                    className="setting-text-input"
+                    value={settings.terminalFontFamily}
+                    onChange={(e) =>
+                      patch("terminalFontFamily", e.target.value)
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      Terminal Font Size ({settings.terminalFontSize}px)
+                    </div>
+                    <div className="setting-desc">Font size inside terminal tabs.</div>
+                  </div>
+                  <input
+                    type="range"
+                    min={11}
+                    max={22}
+                    step={1}
+                    value={settings.terminalFontSize}
+                    onChange={(e) =>
+                      patch("terminalFontSize", Number(e.target.value))
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Cursor Style</div>
+                    <div className="setting-desc">Shape of the terminal caret.</div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.terminalCursorStyle}
+                    onChange={(e) =>
+                      patch(
+                        "terminalCursorStyle",
+                        e.target.value as TerminalCursorStyle
+                      )
+                    }
+                  >
+                    <option value="block">Block</option>
+                    <option value="bar">Bar</option>
+                    <option value="underline">Underline</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Cursor Blink</div>
+                    <div className="setting-desc">Blink the terminal cursor.</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.terminalCursorBlink}
+                    onChange={(e) =>
+                      patch("terminalCursorBlink", e.target.checked)
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Scrollback Lines</div>
+                    <div className="setting-desc">
+                      Maximum output lines kept in terminal buffer.
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    className="setting-number-input"
+                    min={500}
+                    max={20000}
+                    step={500}
+                    value={settings.terminalScrollback}
+                    onChange={(e) =>
+                      patch(
+                        "terminalScrollback",
+                        Math.max(500, Number(e.target.value) || 3000)
+                      )
+                    }
+                  />
+                </div>
+              </section>
+            )}
+
+          {(q || category === "lsp") &&
+            matchesFilter("lsp", "language", "diagnostics", "server") && (
+              <section className="settings-section">
+                <div className="settings-section-head">
+                  <h3>LSP &amp; Code Intelligence</h3>
+                  <button
+                    className="secondary-btn"
+                    onClick={() => void restartLsp()}
+                  >
+                    <RefreshCw size={13} />
+                    <span>Restart LSP Servers</span>
+                  </button>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Enable Language Servers (LSP)</div>
+                    <div className="setting-desc">
+                      Auto-connect to installed language servers for completion, hover, diagnostics, and Go to Definition (F12).
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.lspEnabled}
+                    onChange={(e) => patch("lspEnabled", e.target.checked)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Show Inline Diagnostics</div>
+                    <div className="setting-desc">
+                      Highlight errors and warnings reported by LSP servers.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.lspShowDiagnostics}
+                    onChange={(e) =>
+                      patch("lspShowDiagnostics", e.target.checked)
+                    }
+                  />
+                </div>
+
+                <div className="lsp-servers-list">
+                  {Object.entries(settings.lspServers).map(([lang, cfg]) => (
+                    <div key={lang} className="lsp-server-card">
+                      <div className="lsp-server-top">
+                        <strong>{lang.toUpperCase()}</strong>
+                        <label className="inline-check">
+                          <input
+                            type="checkbox"
+                            checked={cfg.enabled}
+                            onChange={(e) =>
+                              patch("lspServers", {
+                                ...settings.lspServers,
+                                [lang]: { ...cfg, enabled: e.target.checked },
+                              })
+                            }
+                          />
+                          <span>Enabled</span>
+                        </label>
+                      </div>
+                      <div className="lsp-server-fields">
+                        <input
+                          type="text"
+                          className="setting-text-input"
+                          value={cfg.command}
+                          placeholder="Command"
+                          onChange={(e) =>
+                            patch("lspServers", {
+                              ...settings.lspServers,
+                              [lang]: { ...cfg, command: e.target.value },
+                            })
+                          }
+                        />
+                        <input
+                          type="text"
+                          className="setting-text-input"
+                          value={cfg.args.join(" ")}
+                          placeholder="Args (space-separated)"
+                          onChange={(e) =>
+                            patch("lspServers", {
+                              ...settings.lspServers,
+                              [lang]: {
+                                ...cfg,
+                                args: e.target.value
+                                  .split(" ")
+                                  .map((s) => s.trim())
+                                  .filter(Boolean),
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="lsp-active-box">
+                  <div className="setting-label">Running LSP Sessions</div>
+                  {activeLsp.length === 0 ? (
+                    <div className="setting-desc">
+                      No active LSP servers yet (open a .ts, .rs, .py, .go, or .cpp file with a language server installed in PATH).
+                    </div>
+                  ) : (
+                    activeLsp.map((s) => (
+                      <div key={s.serverKey} className="lsp-active-item">
+                        <span className="lsp-dot" />
+                        <span>{s.serverKey}</span>
+                        <code>{s.command}</code>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
+            )}
+
+          {!q && category === "json" && (
+            <section className="settings-section">
+              <div className="settings-section-head">
+                <h3>Raw settings.json</h3>
+                <button className="primary-btn" onClick={applyJsonDraft}>
+                  Apply &amp; Save JSON
+                </button>
+              </div>
+              <textarea
+                className="json-settings-editor"
+                value={jsonDraft}
+                onChange={(e) => setJsonDraft(e.target.value)}
+                spellCheck={false}
+              />
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

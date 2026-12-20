@@ -39,7 +39,7 @@ export interface GitDiffResult {
   diff: string;
 }
 
-export type TabKind = "file" | "diff";
+export type TabKind = "file" | "diff" | "settings";
 
 export interface EditorTab {
   id: string;
@@ -50,13 +50,107 @@ export interface EditorTab {
   savedContent: string;
   dirty: boolean;
   jumpLine?: number;
+  jumpCol?: number;
   diffStaged?: boolean;
 }
 
-export type SidebarView = "explorer" | "search" | "git";
+export type SidebarView = "explorer" | "search" | "git" | "outline";
+export type BottomPanelMode = "terminal" | "problems";
 
 export interface TerminalTab {
   id: string;
   title: string;
   exited: boolean;
+}
+
+export type ThemeId =
+  | "velox-midnight"
+  | "obsidian-noir"
+  | "nord-frost"
+  | "monokai-pro"
+  | "catppuccin-mocha"
+  | "velox-daylight";
+
+export type IconPackId =
+  | "velox-color"
+  | "monochrome"
+  | "vibrant-badges"
+  | "minimal-text";
+
+export type UiDensity = "compact" | "comfortable" | "spacious";
+export type SidebarPosition = "left" | "right";
+export type FolderArrowStyle = "chevron" | "plusminus" | "none";
+export type TerminalCursorStyle = "block" | "underline" | "bar";
+export type TerminalThemeId = "sync" | "midnight" | "matrix" | "solarized";
+
+export interface LspServerConfig {
+  command: string;
+  args: string[];
+  enabled: boolean;
+}
+
+export interface VeloxSettings {
+  theme: ThemeId;
+  accentColor: string;
+  uiDensity: UiDensity;
+  uiBorderRadius: number;
+  uiFontSize: number;
+
+  sidebarPosition: SidebarPosition;
+  showActivityBar: boolean;
+  showStatusBar: boolean;
+  showBreadcrumbs: boolean;
+  showTabCloseButtons: boolean;
+
+  iconPack: IconPackId;
+  iconSize: "small" | "medium" | "large";
+  folderArrowStyle: FolderArrowStyle;
+
+  editorFontFamily: string;
+  editorFontSize: number;
+  editorLineHeight: number;
+  editorTabSize: 2 | 4 | 8;
+  editorWordWrap: boolean;
+  editorFontLigatures: boolean;
+  editorLineNumbers: boolean;
+  editorHighlightActiveLine: boolean;
+  editorAutocomplete: boolean;
+  autoSave: "off" | "afterDelay";
+  autoSaveDelayMs: number;
+
+  terminalShell: string;
+  terminalFontFamily: string;
+  terminalFontSize: number;
+  terminalLineHeight: number;
+  terminalCursorStyle: TerminalCursorStyle;
+  terminalCursorBlink: boolean;
+  terminalScrollback: number;
+  terminalTheme: TerminalThemeId;
+
+  lspEnabled: boolean;
+  lspShowDiagnostics: boolean;
+  lspServers: Record<string, LspServerConfig>;
+}
+
+export interface LspDiagnosticItem {
+  path: string;
+  line: number;
+  col: number;
+  endLine: number;
+  endCol: number;
+  severity: "error" | "warning" | "info" | "hint";
+  message: string;
+  source?: string;
+}
+
+export interface DocumentSymbolItem {
+  name: string;
+  kind: string;
+  line: number;
+  detail?: string;
+}
+
+export interface LspServerInfo {
+  serverKey: string;
+  command: string;
 }

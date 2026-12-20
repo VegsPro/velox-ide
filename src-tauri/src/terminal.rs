@@ -36,7 +36,26 @@ struct PtyExitPayload {
     id: String,
 }
 
-fn default_shell() -> (String, Vec<&'static str>) {
+fn resolve_shell(shell_override: Option<String>) -> (String, Vec<&'static str>) {
+    if let Some(custom) = shell_override {
+        let trimmed = custom.trim();
+        if !trimmed.is_empty() && trimmed != "auto" {
+            let lower = trimmed.to_lowercase();
+            let args = if lower.ends_with("powershell.exe")
+                || lower == "powershell"
+                || lower.ends_with("pwsh.exe")
+                || lower == "pwsh"
+            {
+                vec!["-NoLogo"]
+            } else if lower.ends_with("bash") || lower.ends_with("zsh") {
+                vec!["-l"]
+            } else {
+                vec![]
+            };
+            return (trimmed.to_string(), args);
+        }
+    }
+
     if cfg!(windows) {
         ("powershell.exe".to_string(), vec!["-NoLogo"])
     } else {
@@ -79,6 +98,7 @@ pub fn pty_spawn(
     cwd: Option<String>,
     cols: u16,
     rows: u16,
+    shell_override: Option<String>,
 ) -> Result<(), String> {
     let pty_system = native_pty_system();
     let pair = pty_system
@@ -90,7 +110,7 @@ pub fn pty_spawn(
         })
         .map_err(|e| format!("Failed to open PTY: {e}"))?;
 
-    let (shell, args) = default_shell();
+    let (shell, args) = resolve_shell(shell_override);
     let mut cmd = CommandBuilder::new(shell);
     for arg in args {
         cmd.arg(arg);

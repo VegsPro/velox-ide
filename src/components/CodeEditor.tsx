@@ -5,6 +5,7 @@ import {
   drawSelection,
   highlightActiveLine,
   highlightActiveLineGutter,
+  hoverTooltip,
   keymap,
   lineNumbers,
 } from "@codemirror/view";
@@ -19,102 +20,226 @@ import {
   foldGutter,
   foldKeymap,
   indentOnInput,
+  indentUnit,
 } from "@codemirror/language";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import {
   autocompletion,
   closeBrackets,
   closeBracketsKeymap,
+  completeAnyWord,
   completionKeymap,
+  type CompletionContext,
 } from "@codemirror/autocomplete";
-import { oneDark } from "@codemirror/theme-one-dark";
+import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
+import { createCodeMirrorThemeExtension } from "../themes";
+import type {
+  DocumentSymbolItem,
+  LspDiagnosticItem,
+  VeloxSettings,
+} from "../types";
 import { detectLanguage } from "../utils/language";
+import {
+  ensureLspServer,
+  extractSymbolsFromEditorState,
+  getLspSpecForFile,
+  queryLspCompletions,
+  queryLspDefinition,
+  queryLspHover,
+  syncDocumentChange,
+  syncDocumentOpen,
+} from "../utils/lspClient";
 
 interface CodeEditorProps {
   tabId: string;
   filePath: string;
+  workspacePath: string | null;
   content: string;
   jumpLine?: number;
+  jumpCol?: number;
+  settings: VeloxSettings;
+  diagnostics: LspDiagnosticItem[];
   onChange: (value: string) => void;
   onSave: () => void;
   onCursorChange: (line: number, col: number) => void;
+  onSymbolsChange: (symbols: DocumentSymbolItem[]) => void;
+  onGoToLocation: (path: string, line: number, col: number) => void;
 }
-
-const veloxEditorTheme = EditorView.theme({
-  "&": {
-    height: "100%",
-    fontSize: "13.5px",
-    backgroundColor: "#0e1116",
-  },
-  ".cm-scroller": {
-    fontFamily:
-      "'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, monospace",
-    lineHeight: "1.6",
-  },
-  ".cm-gutters": {
-    backgroundColor: "#0e1116",
-    borderRight: "1px solid #1e2430",
-    color: "#525d73",
-  },
-  ".cm-activeLineGutter": {
-    backgroundColor: "#161b24",
-    color: "#abb2bf",
-  },
-  ".cm-activeLine": {
-    backgroundColor: "#151a23",
-  },
-});
 
 export function CodeEditor({
   tabId,
   filePath,
+  workspacePath,
   content,
   jumpLine,
+  jumpCol,
+  settings,
+  diagnostics,
   onChange,
   onSave,
   onCursorChange,
+  onSymbolsChange,
+  onGoToLocation,
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const langCompartmentRef = useRef(new Compartment());
+  const serverKeyRef = useRef<string | null>(null);
+
+  const langCompartment = useRef(new Compartment());
+  const themeCompartment = useRef(new Compartment());
+  const gutterCompartment = useRef(new Compartment());
+  const activeLineCompartment = useRef(new Compartment());
+  const wrapCompartment = useRef(new Compartment());
+  const tabSizeCompartment = useRef(new Compartment());
+  const completionCompartment = useRef(new Compartment());
 
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
   const onCursorRef = useRef(onCursorChange);
+  const onSymbolsRef = useRef(onSymbolsChange);
+  const onGoToRef = useRef(onGoToLocation);
+  const settingsRef = useRef(settings);
+  const filePathRef = useRef(filePath);
+
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
   onCursorRef.current = onCursorChange;
+  onSymbolsRef.current = onSymbolsChange;
+  onGoToRef.current = onGoToLocation;
+  settingsRef.current = settings;
+  filePathRef.current = filePath;
 
-  // Create editor once per tab mount
+  const buildCompletionExtension = (enabled: boolean) => {
+    if (!enabled) return [];
+    return autocompletion({
+      activateOnTyping: true,
+      override: [
+        async (ctx: CompletionContext) => {
+          const wordMatch = ctx.matchBefore(/[\w$]+/);
+          const dotMatch = ctx.matchBefore(/\.\w*/);
+          if (!ctx.explicit && !wordMatch && !dotMatch) return null;
+
+          const fallback = await completeAnyWord(ctx);
+          const srvKey = serverKeyRef.current;
+          if (srvKey && settingsRef.current.lspEnabled) {
+            const lineInfo = ctx.state.doc.lineAt(ctx.pos);
+            const lspItems = await queryLspCompletions(
+              srvKey,
+              filePathRef.current,
+              lineInfo.number - 1,
+              ctx.pos - lineInfo.from
+            );
+            if (lspItems.length > 0) {
+              const from = wordMatch
+                ? wordMatch.from
+                : dotMatch
+                ? dotMatch.from + 1
+                : ctx.pos;
+              const seen = new Set(lspItems.map((i) => i.label));
+              const merged = [
+                ...lspItems,
+                ...(fallback?.options.filter((o) => !seen.has(o.label)) ?? []),
+              ];
+              return { from, options: merged };
+            }
+          }
+          return fallback;
+        },
+      ],
+    });
+  };
+
+  // Mount editor once per tabId
   useEffect(() => {
     const parent = hostRef.current;
     if (!parent) return;
 
+    const currentSettings = settingsRef.current;
     const langExt = detectLanguage(filePath).extension();
-    const langCompartment = langCompartmentRef.current;
+
+    const lspHoverExt = hoverTooltip(async (view, pos) => {
+      const srvKey = serverKeyRef.current;
+      if (!srvKey || !settingsRef.current.lspEnabled) return null;
+      const lineInfo = view.state.doc.lineAt(pos);
+      const text = await queryLspHover(
+        srvKey,
+        filePathRef.current,
+        lineInfo.number - 1,
+        pos - lineInfo.from
+      );
+      if (!text) return null;
+      return {
+        pos,
+        above: true,
+        create() {
+          const dom = document.createElement("div");
+          dom.className = "cm-lsp-hover";
+          dom.textContent = text;
+          return { dom };
+        },
+      };
+    });
 
     const state = EditorState.create({
       doc: content,
       extensions: [
-        lineNumbers(),
+        gutterCompartment.current.of(
+          currentSettings.editorLineNumbers ? [lineNumbers()] : []
+        ),
         highlightActiveLineGutter(),
         history(),
         foldGutter(),
+        lintGutter(),
         drawSelection(),
         indentOnInput(),
         bracketMatching(),
         closeBrackets(),
-        autocompletion(),
-        highlightActiveLine(),
+        completionCompartment.current.of(
+          buildCompletionExtension(currentSettings.editorAutocomplete)
+        ),
+        activeLineCompartment.current.of(
+          currentSettings.editorHighlightActiveLine
+            ? [highlightActiveLine()]
+            : []
+        ),
+        wrapCompartment.current.of(
+          currentSettings.editorWordWrap ? [EditorView.lineWrapping] : []
+        ),
+        tabSizeCompartment.current.of([
+          EditorState.tabSize.of(currentSettings.editorTabSize),
+          indentUnit.of(" ".repeat(currentSettings.editorTabSize)),
+        ]),
         highlightSelectionMatches(),
-        oneDark,
-        veloxEditorTheme,
-        langCompartment.of(langExt ? [langExt] : []),
+        themeCompartment.current.of(
+          createCodeMirrorThemeExtension(currentSettings)
+        ),
+        langCompartment.current.of(langExt ? [langExt] : []),
+        lspHoverExt,
         keymap.of([
           {
             key: "Mod-s",
             run: () => {
               onSaveRef.current();
+              return true;
+            },
+          },
+          {
+            key: "F12",
+            run: (view) => {
+              const srvKey = serverKeyRef.current;
+              if (!srvKey || !settingsRef.current.lspEnabled) return false;
+              const head = view.state.selection.main.head;
+              const lineInfo = view.state.doc.lineAt(head);
+              void queryLspDefinition(
+                srvKey,
+                filePathRef.current,
+                lineInfo.number - 1,
+                head - lineInfo.from
+              ).then((loc) => {
+                if (loc) {
+                  onGoToRef.current(loc.path, loc.line, loc.col);
+                }
+              });
               return true;
             },
           },
@@ -128,7 +253,16 @@ export function CodeEditor({
         ]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
-            onChangeRef.current(update.state.doc.toString());
+            const nextText = update.state.doc.toString();
+            onChangeRef.current(nextText);
+            onSymbolsRef.current(extractSymbolsFromEditorState(update.state));
+            if (serverKeyRef.current && settingsRef.current.lspEnabled) {
+              void syncDocumentChange(
+                serverKeyRef.current,
+                filePathRef.current,
+                nextText
+              );
+            }
           }
           if (update.selectionSet || update.docChanged) {
             const head = update.state.selection.main.head;
@@ -145,16 +279,72 @@ export function CodeEditor({
     const head = view.state.selection.main.head;
     const lineInfo = view.state.doc.lineAt(head);
     onCursorRef.current(lineInfo.number, head - lineInfo.from + 1);
+    onSymbolsRef.current(extractSymbolsFromEditorState(view.state));
 
     return () => {
       view.destroy();
       viewRef.current = null;
     };
-    // Re-create only when switching tabs (tabId changes)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabId]);
 
-  // Sync external content updates (e.g. reload or rename)
+  // Connect LSP server for this file when enabled
+  useEffect(() => {
+    let cancelled = false;
+    serverKeyRef.current = null;
+
+    if (!settings.lspEnabled) return;
+    const spec = getLspSpecForFile(filePath);
+    if (!spec) return;
+
+    void (async () => {
+      const srvKey = await ensureLspServer(
+        spec.serverGroup,
+        workspacePath,
+        settings.lspServers
+      );
+      if (cancelled || !srvKey) return;
+      serverKeyRef.current = srvKey;
+      const docText = viewRef.current?.state.doc.toString() ?? content;
+      await syncDocumentOpen(srvKey, filePath, spec.languageId, docText);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabId, filePath, workspacePath, settings.lspEnabled]);
+
+  // Live reconfigure editor options whenever settings change
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: [
+        themeCompartment.current.reconfigure(
+          createCodeMirrorThemeExtension(settings)
+        ),
+        gutterCompartment.current.reconfigure(
+          settings.editorLineNumbers ? [lineNumbers()] : []
+        ),
+        activeLineCompartment.current.reconfigure(
+          settings.editorHighlightActiveLine ? [highlightActiveLine()] : []
+        ),
+        wrapCompartment.current.reconfigure(
+          settings.editorWordWrap ? [EditorView.lineWrapping] : []
+        ),
+        tabSizeCompartment.current.reconfigure([
+          EditorState.tabSize.of(settings.editorTabSize),
+          indentUnit.of(" ".repeat(settings.editorTabSize)),
+        ]),
+        completionCompartment.current.reconfigure(
+          buildCompletionExtension(settings.editorAutocomplete)
+        ),
+      ],
+    });
+  }, [settings]);
+
+  // Sync external content changes
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
@@ -166,28 +356,72 @@ export function CodeEditor({
     }
   }, [content]);
 
-  // Reconfigure language if file extension changes
+  // Update language extension if filename changed
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     const langExt = detectLanguage(filePath).extension();
     view.dispatch({
-      effects: langCompartmentRef.current.reconfigure(langExt ? [langExt] : []),
+      effects: langCompartment.current.reconfigure(langExt ? [langExt] : []),
     });
   }, [filePath]);
 
-  // Jump to line when requested from Search panel
+  // Push LSP diagnostics into CodeMirror lint layer
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    if (!settings.lspShowDiagnostics) {
+      view.dispatch(setDiagnostics(view.state, []));
+      return;
+    }
+
+    const doc = view.state.doc;
+    const cmDiagnostics: Diagnostic[] = [];
+    for (const d of diagnostics) {
+      const startLine = Math.min(Math.max(1, d.line), doc.lines);
+      const endLine = Math.min(Math.max(startLine, d.endLine), doc.lines);
+      const lineObj = doc.line(startLine);
+      const endLineObj = doc.line(endLine);
+      const from = Math.min(
+        lineObj.from + Math.max(0, d.col - 1),
+        lineObj.to
+      );
+      let to = Math.min(
+        endLineObj.from + Math.max(0, d.endCol - 1),
+        endLineObj.to
+      );
+      if (to <= from) {
+        to = Math.min(from + 1, doc.length);
+      }
+      cmDiagnostics.push({
+        from,
+        to,
+        severity:
+          d.severity === "error"
+            ? "error"
+            : d.severity === "warning"
+            ? "warning"
+            : "info",
+        message: d.source ? `[${d.source}] ${d.message}` : d.message,
+      });
+    }
+    view.dispatch(setDiagnostics(view.state, cmDiagnostics));
+  }, [diagnostics, settings.lspShowDiagnostics, tabId]);
+
+  // Jump to line/col
   useEffect(() => {
     const view = viewRef.current;
     if (!view || !jumpLine || jumpLine < 1) return;
-    const clamped = Math.min(jumpLine, view.state.doc.lines);
-    const line = view.state.doc.line(clamped);
+    const clampedLine = Math.min(jumpLine, view.state.doc.lines);
+    const line = view.state.doc.line(clampedLine);
+    const colOffset = Math.max(0, (jumpCol ?? 1) - 1);
+    const pos = Math.min(line.from + colOffset, line.to);
     view.dispatch({
-      selection: { anchor: line.from },
-      effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+      selection: { anchor: pos },
+      effects: EditorView.scrollIntoView(pos, { y: "center" }),
     });
     view.focus();
-  }, [jumpLine, tabId]);
+  }, [jumpLine, jumpCol, tabId]);
 
   return <div ref={hostRef} className="codemirror-host" />;
 }

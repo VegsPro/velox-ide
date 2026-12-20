@@ -4,6 +4,7 @@ import type {
   FileEntry,
   GitDiffResult,
   GitStatusSummary,
+  LspServerInfo,
   QuickFileItem,
   SearchMatch,
 } from "../types";
@@ -52,8 +53,20 @@ export const fsApi = {
 };
 
 export const ptyApi = {
-  spawn: (id: string, cwd: string | null, cols: number, rows: number) =>
-    invoke<void>("pty_spawn", { id, cwd, cols, rows }),
+  spawn: (
+    id: string,
+    cwd: string | null,
+    cols: number,
+    rows: number,
+    shellOverride?: string
+  ) =>
+    invoke<void>("pty_spawn", {
+      id,
+      cwd,
+      cols,
+      rows,
+      shellOverride: shellOverride ?? null,
+    }),
   write: (id: string, data: string) =>
     invoke<void>("pty_write", { id, data }),
   resize: (id: string, cols: number, rows: number) =>
@@ -76,4 +89,43 @@ export const gitApi = {
     invoke<void>("git_discard", { rootPath, filePath, untracked }),
   commit: (rootPath: string, message: string) =>
     invoke<string>("git_commit", { rootPath, message }),
+};
+
+export const lspApi = {
+  start: (
+    serverKey: string,
+    rootPath: string,
+    rootUri: string,
+    command: string,
+    args: string[]
+  ) =>
+    invoke<unknown>("lsp_start", {
+      serverKey,
+      rootPath,
+      rootUri,
+      command,
+      args,
+    }),
+  stop: (serverKey: string) => invoke<void>("lsp_stop", { serverKey }),
+  status: () => invoke<LspServerInfo[]>("lsp_status"),
+  notify: (serverKey: string, method: string, params: unknown) =>
+    invoke<void>("lsp_notify", { serverKey, method, params }),
+  request: <T = unknown>(
+    serverKey: string,
+    method: string,
+    params: unknown,
+    timeoutMs?: number
+  ) =>
+    invoke<T>("lsp_request", {
+      serverKey,
+      method,
+      params,
+      timeoutMs,
+    }),
+};
+
+export const settingsApi = {
+  getPath: () => invoke<string>("get_settings_path"),
+  loadJson: () => invoke<string | null>("load_settings_json"),
+  saveJson: (json: string) => invoke<void>("save_settings_json", { json }),
 };

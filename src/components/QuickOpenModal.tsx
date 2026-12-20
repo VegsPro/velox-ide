@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FileCode2, Search } from "lucide-react";
-import type { QuickFileItem } from "../types";
-import { detectLanguage } from "../utils/language";
+import { Search } from "lucide-react";
+import type { QuickFileItem, VeloxSettings } from "../types";
+import { FileIcon } from "../utils/icons";
 
 interface QuickOpenModalProps {
   open: boolean;
   files: QuickFileItem[];
+  settings: VeloxSettings;
   onClose: () => void;
   onSelect: (path: string) => void;
 }
@@ -35,6 +36,7 @@ function fuzzyScore(text: string, query: string): number {
 export function QuickOpenModal({
   open,
   files,
+  settings,
   onClose,
   onSelect,
 }: QuickOpenModalProps) {
@@ -127,25 +129,31 @@ export function QuickOpenModal({
           {filtered.length === 0 ? (
             <div className="quick-open-empty">No matching files</div>
           ) : (
-            filtered.map((item, idx) => {
-              const lang = detectLanguage(item.name);
-              return (
-                <button
-                  key={item.path}
-                  className={`quick-open-item ${
-                    idx === selectedIndex ? "selected" : ""
-                  }`}
-                  onClick={() => {
-                    onSelect(item.path);
-                    onClose();
-                  }}
-                >
-                  <FileCode2 size={14} color={lang.badgeColor} />
-                  <span className="quick-open-name">{item.name}</span>
-                  <span className="quick-open-rel">{item.relativePath}</span>
-                </button>
-              );
-            })
+            filtered.map((item, idx) => (
+              <button
+                key={item.path}
+                className={`quick-open-item ${
+                  idx === selectedIndex ? "selected" : ""
+                }`}
+                onClick={() => {
+                  onSelect(item.path);
+                  onClose();
+                }}
+              >
+                <FileIcon
+                  name={item.name}
+                  isDir={false}
+                  pack={
+                    settings.iconPack === "minimal-text"
+                      ? "velox-color"
+                      : settings.iconPack
+                  }
+                  size="small"
+                />
+                <span className="quick-open-name">{item.name}</span>
+                <span className="quick-open-rel">{item.relativePath}</span>
+              </button>
+            ))
           )}
         </div>
       </div>

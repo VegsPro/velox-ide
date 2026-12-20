@@ -4,21 +4,38 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
-import { Plus, Terminal as TerminalIcon, X } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  Plus,
+  Terminal as TerminalIcon,
+  X,
+} from "lucide-react";
 import { ptyApi } from "../api/tauri";
-import type { TerminalTab } from "../types";
+import { getTerminalTheme } from "../themes";
+import type {
+  BottomPanelMode,
+  LspDiagnosticItem,
+  TerminalTab,
+  VeloxSettings,
+} from "../types";
 
 interface TerminalPanelProps {
   visible: boolean;
+  mode: BottomPanelMode;
   height: number;
   tabs: TerminalTab[];
   activeTabId: string | null;
   workspacePath: string | null;
+  settings: VeloxSettings;
+  problems: LspDiagnosticItem[];
+  onChangeMode: (mode: BottomPanelMode) => void;
   onSelectTab: (id: string) => void;
   onAddTab: () => void;
   onCloseTab: (id: string) => void;
   onMarkExited: (id: string) => void;
   onHidePanel: () => void;
+  onOpenProblem: (path: string, line: number, col: number) => void;
 }
 
 interface PtyOutputEvent {
@@ -35,6 +52,7 @@ interface SingleTerminalInstanceProps {
   active: boolean;
   visible: boolean;
   workspacePath: string | null;
+  settings: VeloxSettings;
   onExited: (id: string) => void;
 }
 
@@ -43,6 +61,7 @@ function SingleTerminalInstance({
   active,
   visible,
   workspacePath,
+  settings,
   onExited,
 }: SingleTerminalInstanceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -55,25 +74,13 @@ function SingleTerminalInstance({
     if (!el) return;
 
     const term = new Terminal({
-      cursorBlink: true,
-      fontSize: 13,
-      lineHeight: 1.35,
-      fontFamily:
-        "'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, monospace",
-      theme: {
-        background: "#0b0e13",
-        foreground: "#d8dee9",
-        cursor: "#61afef",
-        selectionBackground: "#2c3444",
-        black: "#1d222c",
-        red: "#e06c75",
-        green: "#98c379",
-        yellow: "#e5c07b",
-        blue: "#61afef",
-        magenta: "#c678dd",
-        cyan: "#56b6c2",
-        white: "#abb2bf",
-      },
+      cursorBlink: settings.terminalCursorBlink,
+      cursorStyle: settings.terminalCursorStyle,
+      scrollback: settings.terminalScrollback,
+      fontSize: settings.terminalFontSize,
+      lineHeight: settings.terminalLineHeight,
+      fontFamily: settings.terminalFontFamily,
+      theme: getTerminalTheme(settings),
     });
 
     const fit = new FitAddon();
@@ -109,7 +116,13 @@ function SingleTerminalInstance({
       if (!spawnedRef.current) {
         spawnedRef.current = true;
         try {
-          await ptyApi.spawn(id, workspacePath, term.cols, term.rows);
+          await ptyApi.spawn(
+            id,
+            workspacePath,
+            term.cols,
+            term.rows,
+            settings.terminalShell
+          );
         } catch (err) {
           term.writeln(`\x1b[31mFailed to start terminal: ${String(err)}\x1b[0m`);
         }
@@ -140,6 +153,26 @@ function SingleTerminalInstance({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
+  // Apply live terminal settings without restarting the shell
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    term.options.fontFamily = settings.terminalFontFamily;
+    term.options.fontSize = settings.terminalFontSize;
+    term.options.lineHeight = settings.terminalLineHeight;
+    term.options.cursorStyle = settings.terminalCursorStyle;
+    term.options.cursorBlink = settings.terminalCursorBlink;
+    term.options.scrollback = settings.terminalScrollback;
+    term.options.theme = getTerminalTheme(settings);
+
+    if (visible && active && fitRef.current) {
+      requestAnimationFrame(() => {
+        fitRef.current?.fit();
+        void ptyApi.resize(id, term.cols, term.rows);
+      });
+    }
+  }, [settings, visible, active, id]);
+
   useEffect(() => {
     if (visible && active && fitRef.current && termRef.current) {
       requestAnimationFrame(() => {
@@ -163,28 +196,58 @@ function SingleTerminalInstance({
 
 export function TerminalPanel({
   visible,
+  mode,
   height,
   tabs,
   activeTabId,
   workspacePath,
+  settings,
+  problems,
+  onChangeMode,
   onSelectTab,
   onAddTab,
   onCloseTab,
   onMarkExited,
   onHidePanel,
+  onOpenProblem,
 }: TerminalPanelProps) {
+  const errCount = problems.filter((p) => p.severity === "error").length;
+  const warnCount = problems.filter((p) => p.severity === "warning").length;
+  const termBg = getTerminalTheme(settings).background ?? "var(--bg-root)";
+
   return (
     <section
       className="terminal-panel"
-      style={{ height: visible ? `${height}px` : "0px", display: visible ? "flex" : "none" }}
+      style={{
+        height: visible ? `${height}px` : "0px",
+        display: visible ? "flex" : "none",
+      }}
     >
       <div className="terminal-header">
         <div className="terminal-tabs">
+          <button
+            className={`panel-mode-tab ${mode === "problems" ? "active" : ""}`}
+            onClick={() => onChangeMode("problems")}
+          >
+            <AlertCircle size={12} />
+            <span>Problems</span>
+            {(errCount > 0 || warnCount > 0) && (
+              <span className="count-pill">{problems.length}</span>
+            )}
+          </button>
+
+          <span className="header-divider" />
+
           {tabs.map((t) => (
             <div
               key={t.id}
-              className={`terminal-tab ${t.id === activeTabId ? "active" : ""}`}
-              onClick={() => onSelectTab(t.id)}
+              className={`terminal-tab ${
+                mode === "terminal" && t.id === activeTabId ? "active" : ""
+              }`}
+              onClick={() => {
+                onChangeMode("terminal");
+                onSelectTab(t.id);
+              }}
             >
               <TerminalIcon size={12} />
               <span>
@@ -211,7 +274,7 @@ export function TerminalPanel({
           </button>
           <button
             className="icon-btn"
-            title="Hide Terminal Panel (Ctrl+`)"
+            title="Hide Bottom Panel (Ctrl+`)"
             onClick={onHidePanel}
           >
             <X size={14} />
@@ -219,18 +282,53 @@ export function TerminalPanel({
         </div>
       </div>
 
-      <div className="terminal-body">
+      <div
+        className="terminal-body"
+        style={{
+          background: mode === "terminal" ? termBg : "var(--bg-panel)",
+          display: mode === "terminal" ? "block" : "none",
+        }}
+      >
         {tabs.map((t) => (
           <SingleTerminalInstance
             key={t.id}
             id={t.id}
-            active={t.id === activeTabId}
-            visible={visible}
+            active={mode === "terminal" && t.id === activeTabId}
+            visible={visible && mode === "terminal"}
             workspacePath={workspacePath}
+            settings={settings}
             onExited={onMarkExited}
           />
         ))}
       </div>
+
+      {mode === "problems" && (
+        <div className="problems-body">
+          {problems.length === 0 ? (
+            <div className="problems-empty">
+              No problems detected by active language servers.
+            </div>
+          ) : (
+            problems.map((p, idx) => (
+              <button
+                key={`${p.path}:${p.line}:${p.col}:${idx}`}
+                className="problem-row"
+                onClick={() => onOpenProblem(p.path, p.line, p.col)}
+              >
+                {p.severity === "error" ? (
+                  <AlertCircle size={13} color="var(--red)" />
+                ) : (
+                  <AlertTriangle size={13} color="var(--yellow)" />
+                )}
+                <span className="problem-msg">{p.message}</span>
+                <span className="problem-loc">
+                  {p.path.split("/").pop()} ({p.line}:{p.col})
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
     </section>
   );
 }

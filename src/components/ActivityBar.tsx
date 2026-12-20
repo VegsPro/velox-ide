@@ -1,4 +1,12 @@
-import { Files, FolderOpen, GitBranch, Search, Terminal } from "lucide-react";
+import {
+  Braces,
+  Files,
+  FolderOpen,
+  GitBranch,
+  Search,
+  Settings,
+  Terminal,
+} from "lucide-react";
 import type { SidebarView } from "../types";
 
 interface ActivityBarProps {
@@ -6,9 +14,11 @@ interface ActivityBarProps {
   sidebarOpen: boolean;
   terminalOpen: boolean;
   gitChangesCount: number;
+  settingsActive: boolean;
   onSelectView: (view: SidebarView) => void;
   onToggleTerminal: () => void;
   onOpenFolder: () => void;
+  onOpenSettings: () => void;
 }
 
 export function ActivityBar({
@@ -16,9 +26,11 @@ export function ActivityBar({
   sidebarOpen,
   terminalOpen,
   gitChangesCount,
+  settingsActive,
   onSelectView,
   onToggleTerminal,
   onOpenFolder,
+  onOpenSettings,
 }: ActivityBarProps) {
   return (
     <aside className="activity-bar" aria-label="Activity Bar">
@@ -51,13 +63,21 @@ export function ActivityBar({
             </span>
           )}
         </button>
+
+        <button
+          className={`activity-btn ${sidebarOpen && activeView === "outline" ? "active" : ""}`}
+          onClick={() => onSelectView("outline")}
+          title="Outline / Symbols (Ctrl+Shift+O)"
+        >
+          <Braces size={20} strokeWidth={1.75} />
+        </button>
       </div>
 
       <div className="activity-group">
         <button
           className={`activity-btn ${terminalOpen ? "active" : ""}`}
           onClick={onToggleTerminal}
-          title="Toggle Terminal (Ctrl+`)"
+          title="Toggle Bottom Panel (Ctrl+`)"
         >
           <Terminal size={20} strokeWidth={1.75} />
         </button>
@@ -68,6 +88,14 @@ export function ActivityBar({
           title="Open Folder (Ctrl+O)"
         >
           <FolderOpen size={20} strokeWidth={1.75} />
+        </button>
+
+        <button
+          className={`activity-btn ${settingsActive ? "active" : ""}`}
+          onClick={onOpenSettings}
+          title="Settings & Customization (Ctrl+,)"
+        >
+          <Settings size={20} strokeWidth={1.75} />
         </button>
       </div>
     </aside>

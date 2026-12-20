@@ -2,24 +2,24 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
-  FileCode2,
   FilePlus,
-  Folder,
-  FolderOpen,
   FolderPlus,
+  Minus,
   Pencil,
+  Plus,
   RefreshCw,
   Trash2,
 } from "lucide-react";
 import { fsApi } from "../api/tauri";
-import type { FileEntry, GitFileStatus } from "../types";
-import { detectLanguage } from "../utils/language";
+import type { FileEntry, GitFileStatus, VeloxSettings } from "../types";
+import { FileIcon } from "../utils/icons";
 
 interface FileTreeProps {
   workspacePath: string | null;
   activeFilePath: string | null;
   gitFiles: GitFileStatus[];
   refreshToken: number;
+  settings: VeloxSettings;
   onOpenFile: (path: string) => void;
   onOpenFolder: () => void;
   onNotify: (msg: string) => void;
@@ -33,6 +33,7 @@ interface TreeNodeProps {
   activeFilePath: string | null;
   gitMap: Map<string, GitFileStatus>;
   refreshToken: number;
+  settings: VeloxSettings;
   onOpenFile: (path: string) => void;
   onNotify: (msg: string) => void;
   onChanged: () => void;
@@ -45,6 +46,7 @@ function TreeNode({
   activeFilePath,
   gitMap,
   refreshToken,
+  settings,
   onOpenFile,
   onNotify,
   onChanged,
@@ -87,7 +89,6 @@ function TreeNode({
     ? entry.path.slice(workspacePath.length + 1)
     : entry.name;
   const gitInfo = gitMap.get(relPath);
-  const langMeta = !entry.isDir ? detectLanguage(entry.name) : null;
   const isActive = activeFilePath === entry.path;
 
   const handleCreateInside = async (isDir: boolean, e: React.MouseEvent) => {
@@ -153,6 +154,14 @@ function TreeNode({
       : "git-modified"
     : "";
 
+  const renderArrow = () => {
+    if (!entry.isDir || settings.folderArrowStyle === "none") return null;
+    if (settings.folderArrowStyle === "plusminus") {
+      return expanded ? <Minus size={11} /> : <Plus size={11} />;
+    }
+    return expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />;
+  };
+
   return (
     <div>
       <div
@@ -160,31 +169,27 @@ function TreeNode({
         style={{ paddingLeft: `${8 + depth * 14}px` }}
         onClick={toggle}
       >
-        <span className="tree-chevron">
-          {entry.isDir ? (
-            expanded ? (
-              <ChevronDown size={14} />
-            ) : (
-              <ChevronRight size={14} />
-            )
-          ) : null}
-        </span>
+        {settings.folderArrowStyle !== "none" && (
+          <span className="tree-chevron">{renderArrow()}</span>
+        )}
 
-        <span className="tree-icon">
-          {entry.isDir ? (
-            expanded ? (
-              <FolderOpen size={15} color="#dcb67a" />
-            ) : (
-              <Folder size={15} color="#dcb67a" />
-            )
-          ) : (
-            <FileCode2 size={14} color={langMeta?.badgeColor ?? "#8b949e"} />
-          )}
-        </span>
+        {settings.iconPack !== "minimal-text" && (
+          <span className="tree-icon">
+            <FileIcon
+              name={entry.name}
+              isDir={entry.isDir}
+              expanded={expanded}
+              pack={settings.iconPack}
+              size={settings.iconSize}
+            />
+          </span>
+        )}
 
         <span className={`tree-name ${statusClass}`}>{entry.name}</span>
 
-        {statusTag && <span className={`tree-git-badge ${statusClass}`}>{statusTag}</span>}
+        {statusTag && (
+          <span className={`tree-git-badge ${statusClass}`}>{statusTag}</span>
+        )}
 
         <div className="tree-row-actions">
           {entry.isDir && (
@@ -233,6 +238,7 @@ function TreeNode({
                 activeFilePath={activeFilePath}
                 gitMap={gitMap}
                 refreshToken={refreshToken}
+                settings={settings}
                 onOpenFile={onOpenFile}
                 onNotify={onNotify}
                 onChanged={onChanged}
@@ -250,6 +256,7 @@ export function FileTree({
   activeFilePath,
   gitFiles,
   refreshToken,
+  settings,
   onOpenFile,
   onOpenFolder,
   onNotify,
@@ -340,7 +347,9 @@ export function FileTree({
 
       {!workspacePath ? (
         <div className="empty-sidebar">
-          <p>Open a project folder to browse files, edit code, run terminal, and track Git changes.</p>
+          <p>
+            Open a project folder to browse files, edit code, run terminal, and track Git changes.
+          </p>
           <button className="primary-btn" onClick={onOpenFolder}>
             Open Folder
           </button>
@@ -359,6 +368,7 @@ export function FileTree({
                 activeFilePath={activeFilePath}
                 gitMap={gitMap}
                 refreshToken={refreshToken}
+                settings={settings}
                 onOpenFile={onOpenFile}
                 onNotify={onNotify}
                 onChanged={onWorkspaceChanged}

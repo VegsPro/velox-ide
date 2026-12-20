@@ -1,12 +1,23 @@
 # Velox IDE
 
-Fast, AI-ready desktop IDE built with **Tauri v2**, **Rust**, **React**, **CodeMirror 6**, and **xterm.js**.
+Fast, customizable desktop IDE built with **Tauri v2**, **Rust**, **React**, **CodeMirror 6**, and **xterm.js**.
 
-## Implemented Features (v0.1.0 — Steps 1 & 2)
+## Implemented Features
 
-- **Code Editor (CodeMirror 6):** Multi-tab editing, syntax highlighting (TS/JS, Rust, Python, JSON, HTML, CSS, Markdown, YAML, C/C++), search/replace, code folding, and built-in autocompletion.
-- **File Explorer & Fast Search:** Lazy directory tree with file/folder CRUD, `Ctrl+P` Quick Open, and `Ctrl+Shift+F` project-wide search (respecting `.gitignore`).
-- **Integrated Terminal:** Real cross-platform PTY (`portable-pty` + `xterm.js`) with multiple terminal tabs (`Ctrl+``).
-- **Git Integration:** Branch status, stage/unstage/discard/commit, and built-in unified Diff viewer.
+### v0.2.0 — Smart Code (LSP) & Full Customization
+- **LSP Client & Intelligence:** Built-in JSON-RPC 2.0 stdio LSP client for TypeScript/JS, Rust, Python, Go, and C/C++ (`completion`, `publishDiagnostics`, `hover`, `F12` Go to Definition, Problems panel).
+- **Outline Panel:** Instant AST symbol navigation (`Ctrl+Shift+O`) powered by CodeMirror Lezer syntax trees.
+- **Full UI & Editor Customization (`Ctrl+,`):**
+  - 6 themes (*Velox Midnight*, *Obsidian Noir*, *Nord Frost*, *Monokai Pro*, *Catppuccin Mocha*, *Velox Daylight*) + custom accent color, UI density, and border radius.
+  - Configurable fonts, ligatures, tab size, word wrap, line numbers, autocomplete, and Auto Save.
+  - 4 file/folder icon themes (*Velox Color*, *Vibrant Badges*, *Minimal Monochrome*, *No Icons*), icon sizes, and folder arrow styles.
+  - Left/right sidebar placement, Activity Bar / Status Bar / Breadcrumbs visibility toggles, and raw `settings.json` editor (`~/.velox-ide/settings.json`).
+  - Terminal shell profile selector, font, cursor style/blink, scrollback, and terminal color palettes.
 
-See [CHANGELOG.md](./CHANGELOG.md) for version history.
+### v0.1.0 — Core Editor, Terminal & Git
+- **Code Editor (CodeMirror 6):** Multi-tab editing, syntax highlighting, search/replace, code folding, and built-in autocompletion.
+- **File Explorer & Fast Search:** Lazy directory tree with CRUD, `Ctrl+P` Quick Open, and `Ctrl+Shift+F` project search.
+- **Integrated Terminal:** Cross-platform PTY (`portable-pty` + `xterm.js`) with multiple tabs (`Ctrl+``).
+- **Git Integration:** Branch status, stage/unstage/discard/commit, and unified Diff viewer.
+
+See [CHANGELOG.md](./CHANGELOG.md) for full version history.
