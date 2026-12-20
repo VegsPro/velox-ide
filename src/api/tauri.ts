@@ -5,6 +5,7 @@ import type {
   GitDiffResult,
   GitStatusSummary,
   LspServerInfo,
+  McpServerSnapshot,
   QuickFileItem,
   SearchMatch,
 } from "../types";
@@ -128,4 +129,55 @@ export const settingsApi = {
   getPath: () => invoke<string>("get_settings_path"),
   loadJson: () => invoke<string | null>("load_settings_json"),
   saveJson: (json: string) => invoke<void>("save_settings_json", { json }),
+};
+
+export const aiApi = {
+  chatStream: (req: {
+    requestId: string;
+    provider: string;
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+    messages: unknown[];
+    tools: unknown[];
+  }) => invoke<void>("ai_chat_stream", { req }),
+  cancel: (requestId: string) =>
+    invoke<void>("ai_chat_cancel", { requestId }),
+  completeFim: (req: {
+    provider: string;
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+    language: string;
+    prefix: string;
+    suffix: string;
+  }) => invoke<string>("ai_complete_fim", { req }),
+  runCommand: (cwd: string | null, command: string) =>
+    invoke<{ exitCode: number; stdout: string; stderr: string }>(
+      "ai_run_command",
+      { cwd, command }
+    ),
+};
+
+export const mcpApi = {
+  connect: (args: {
+    serverId: string;
+    transport: string;
+    command?: string;
+    args?: string[];
+    env?: Record<string, string>;
+    url?: string;
+    headers?: Record<string, string>;
+  }) => invoke<McpServerSnapshot>("mcp_connect", { args }),
+  disconnect: (serverId: string) =>
+    invoke<void>("mcp_disconnect", { serverId }),
+  listServers: () => invoke<McpServerSnapshot[]>("mcp_list_servers"),
+  callTool: (serverId: string, toolName: string, args: unknown) =>
+    invoke<unknown>("mcp_call_tool", {
+      serverId,
+      toolName,
+      arguments: args,
+    }),
+  readResource: (serverId: string, uri: string) =>
+    invoke<unknown>("mcp_read_resource", { serverId, uri }),
 };

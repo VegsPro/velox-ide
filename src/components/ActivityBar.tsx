@@ -3,8 +3,10 @@ import {
   Files,
   FolderOpen,
   GitBranch,
+  Plug,
   Search,
   Settings,
+  Sparkles,
   Terminal,
 } from "lucide-react";
 import type { SidebarView } from "../types";
@@ -14,6 +16,7 @@ interface ActivityBarProps {
   sidebarOpen: boolean;
   terminalOpen: boolean;
   gitChangesCount: number;
+  mcpConnectedCount: number;
   settingsActive: boolean;
   onSelectView: (view: SidebarView) => void;
   onToggleTerminal: () => void;
@@ -26,6 +29,7 @@ export function ActivityBar({
   sidebarOpen,
   terminalOpen,
   gitChangesCount,
+  mcpConnectedCount,
   settingsActive,
   onSelectView,
   onToggleTerminal,
@@ -70,6 +74,25 @@ export function ActivityBar({
           title="Outline / Symbols (Ctrl+Shift+O)"
         >
           <Braces size={20} strokeWidth={1.75} />
+        </button>
+
+        <button
+          className={`activity-btn ${sidebarOpen && activeView === "ai" ? "active" : ""}`}
+          onClick={() => onSelectView("ai")}
+          title="AI Agent (Ctrl+Shift+A)"
+        >
+          <Sparkles size={20} strokeWidth={1.75} />
+        </button>
+
+        <button
+          className={`activity-btn ${sidebarOpen && activeView === "mcp" ? "active" : ""}`}
+          onClick={() => onSelectView("mcp")}
+          title="MCP Servers (Ctrl+Shift+M)"
+        >
+          <Plug size={20} strokeWidth={1.75} />
+          {mcpConnectedCount > 0 && (
+            <span className="activity-badge">{mcpConnectedCount}</span>
+          )}
         </button>
       </div>
 

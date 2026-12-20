@@ -232,10 +232,15 @@ export function createCodeMirrorThemeExtension(settings: VeloxSettings): Extensi
       },
       ".cm-content": {
         caretColor: settings.accentColor,
+        fontFamily: settings.editorFontFamily,
         fontVariantLigatures: settings.editorFontLigatures ? "normal" : "none",
+        fontFeatureSettings: settings.editorFontLigatures
+          ? '"liga" 1, "calt" 1'
+          : '"liga" 0, "calt" 0',
       },
       ".cm-scroller": {
         fontFamily: settings.editorFontFamily,
+        fontSize: `${settings.editorFontSize}px`,
         lineHeight: String(settings.editorLineHeight),
       },
       ".cm-gutters": {
@@ -341,8 +346,21 @@ export function applyThemeToDocument(settings: VeloxSettings): void {
   root.setProperty("--accent", settings.accentColor);
   root.setProperty("--accent-hover", settings.accentColor);
   root.setProperty("--ui-radius", `${settings.uiBorderRadius}px`);
+  root.setProperty("--font-ui", settings.uiFontFamily);
   root.setProperty("--ui-font-size", `${settings.uiFontSize}px`);
   root.setProperty("--font-mono", settings.editorFontFamily);
+  root.setProperty("--editor-font-family", settings.editorFontFamily);
+  root.setProperty("--editor-font-size", `${settings.editorFontSize}px`);
+  root.setProperty("--editor-line-height", String(settings.editorLineHeight));
+  root.setProperty(
+    "--editor-ligatures",
+    settings.editorFontLigatures ? "normal" : "none"
+  );
+  root.setProperty(
+    "--editor-font-features",
+    settings.editorFontLigatures ? '"liga" 1, "calt" 1' : '"liga" 0, "calt" 0'
+  );
+  root.setProperty("--editor-tab-size", String(settings.editorTabSize));
 
   const rowHeight =
     settings.uiDensity === "compact"

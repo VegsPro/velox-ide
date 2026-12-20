@@ -1,10 +1,14 @@
+mod ai;
 mod fs_ops;
 mod git;
 mod lsp;
+mod mcp;
 mod settings;
 mod terminal;
 
+use ai::AiState;
 use lsp::LspState;
+use mcp::McpState;
 use terminal::PtyState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -13,6 +17,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(PtyState::new())
         .manage(LspState::new())
+        .manage(AiState::new())
+        .manage(McpState::new())
         .invoke_handler(tauri::generate_handler![
             fs_ops::list_directory,
             fs_ops::read_file_content,
@@ -42,6 +48,15 @@ pub fn run() {
             settings::get_settings_path,
             settings::load_settings_json,
             settings::save_settings_json,
+            ai::ai_chat_stream,
+            ai::ai_chat_cancel,
+            ai::ai_complete_fim,
+            ai::ai_run_command,
+            mcp::mcp_connect,
+            mcp::mcp_disconnect,
+            mcp::mcp_list_servers,
+            mcp::mcp_call_tool,
+            mcp::mcp_read_resource,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Velox IDE");

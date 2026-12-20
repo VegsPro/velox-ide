@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS: VeloxSettings = {
   accentColor: "#3b82f6",
   uiDensity: "comfortable",
   uiBorderRadius: 6,
+  uiFontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif",
   uiFontSize: 13,
 
   sidebarPosition: "left",
@@ -20,8 +21,7 @@ export const DEFAULT_SETTINGS: VeloxSettings = {
   iconSize: "medium",
   folderArrowStyle: "chevron",
 
-  editorFontFamily:
-    "'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, monospace",
+  editorFontFamily: "'JetBrains Mono', monospace",
   editorFontSize: 13.5,
   editorLineHeight: 1.6,
   editorTabSize: 2,
@@ -34,8 +34,7 @@ export const DEFAULT_SETTINGS: VeloxSettings = {
   autoSaveDelayMs: 1200,
 
   terminalShell: "auto",
-  terminalFontFamily:
-    "'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, monospace",
+  terminalFontFamily: "'JetBrains Mono', monospace",
   terminalFontSize: 13,
   terminalLineHeight: 1.35,
   terminalCursorStyle: "block",
@@ -72,6 +71,17 @@ export const DEFAULT_SETTINGS: VeloxSettings = {
       enabled: true,
     },
   },
+
+  aiProvider: "openai",
+  aiBaseUrl: "https://api.openai.com/v1",
+  aiApiKey: "",
+  aiModel: "gpt-4o-mini",
+  aiFimEnabled: false,
+  aiFimModel: "",
+  aiFimDelayMs: 450,
+  aiAutoApproveSafeTools: true,
+
+  mcpServers: [],
 };
 
 export function mergeSettings(
@@ -85,6 +95,9 @@ export function mergeSettings(
       ...DEFAULT_SETTINGS.lspServers,
       ...(partial.lspServers ?? {}),
     },
+    mcpServers: Array.isArray(partial.mcpServers)
+      ? partial.mcpServers
+      : DEFAULT_SETTINGS.mcpServers,
   };
 }
 
@@ -98,7 +111,7 @@ export async function loadPersistedSettings(): Promise<VeloxSettings> {
       return merged;
     }
   } catch {
-    // Fallback to localStorage if file read fails
+    // Fallback to localStorage
   }
 
   try {
@@ -119,6 +132,6 @@ export async function persistSettings(settings: VeloxSettings): Promise<void> {
   try {
     await settingsApi.saveJson(json);
   } catch {
-    // Ignore file write errors when running in browser preview
+    // Ignore if unavailable
   }
 }

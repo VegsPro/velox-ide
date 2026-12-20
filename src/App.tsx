@@ -5,15 +5,18 @@ import {
   GitCompare,
   Search,
   Settings,
+  Sparkles,
   Terminal,
   X,
 } from "lucide-react";
-import { fsApi, gitApi, lspApi, pickWorkspaceFolder } from "./api/tauri";
+import { fsApi, gitApi, lspApi, mcpApi, pickWorkspaceFolder } from "./api/tauri";
 import { ActivityBar } from "./components/ActivityBar";
+import { AiPanel } from "./components/AiPanel";
 import { CodeEditor } from "./components/CodeEditor";
 import { DiffViewer } from "./components/DiffViewer";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
+import { McpPanel } from "./components/McpPanel";
 import { OutlinePanel } from "./components/OutlinePanel";
 import { QuickOpenModal } from "./components/QuickOpenModal";
 import { SearchPanel } from "./components/SearchPanel";
@@ -27,6 +30,7 @@ import type {
   EditorTab,
   GitStatusSummary,
   LspDiagnosticItem,
+  McpServerSnapshot,
   QuickFileItem,
   SidebarView,
   TerminalTab,
@@ -64,7 +68,7 @@ export function App() {
   });
   const [sidebarView, setSidebarView] = useState<SidebarView>("explorer");
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [sidebarWidth, setSidebarWidth] = useState(270);
+  const [sidebarWidth, setSidebarWidth] = useState(290);
 
   const [tabs, setTabs] = useState<EditorTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
@@ -88,21 +92,36 @@ export function App() {
   const [diagnosticsByFile, setDiagnosticsByFile] = useState<
     Record<string, LspDiagnosticItem[]>
   >({});
+  const [connectedMcpServers, setConnectedMcpServers] = useState<
+    McpServerSnapshot[]
+  >([]);
+  const [pendingAiAttachments, setPendingAiAttachments] = useState<
+    Array<{ label: string; content: string }>
+  >([]);
+
   const [refreshToken, setRefreshToken] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
 
-  // Load persisted settings on mount
+  const refreshMcpServers = useCallback(async () => {
+    try {
+      const list = await mcpApi.listServers();
+      setConnectedMcpServers(list);
+    } catch {
+      setConnectedMcpServers([]);
+    }
+  }, []);
+
   useEffect(() => {
     void loadPersistedSettings().then((loaded) => {
       setSettings(loaded);
       applyThemeToDocument(loaded);
     });
-  }, []);
+    void refreshMcpServers();
+  }, [refreshMcpServers]);
 
-  // Apply theme CSS vars whenever settings change
   useEffect(() => {
     applyThemeToDocument(settings);
   }, [settings]);
@@ -123,7 +142,6 @@ export function App() {
     }, 4000);
   }, []);
 
-  // Listen to LSP diagnostic notifications
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void listen<{
@@ -192,6 +210,31 @@ export function App() {
     void refreshGit();
     void refreshWorkspaceIndex();
   }, [refreshGit, refreshWorkspaceIndex]);
+
+  const handleAiModifiedFile = useCallback(
+    async (modifiedPath: string) => {
+      const normalized = modifiedPath.replace(/\\/g, "/");
+      handleWorkspaceChanged();
+      const openTab = tabs.find(
+        (t) => t.kind === "file" && t.path === normalized
+      );
+      if (openTab) {
+        try {
+          const fresh = await fsApi.readFile(normalized);
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === openTab.id
+                ? { ...t, content: fresh, savedContent: fresh, dirty: false }
+                : t
+            )
+          );
+        } catch {
+          // Ignore
+        }
+      }
+    },
+    [tabs, handleWorkspaceChanged]
+  );
 
   useEffect(() => {
     if (workspacePath) {
@@ -352,7 +395,6 @@ export function App() {
     [tabs, notify, refreshGit, workspacePath, settings.lspEnabled]
   );
 
-  // Auto-save timer
   useEffect(() => {
     if (settings.autoSave !== "afterDelay") return;
     if (!activeTab || activeTab.kind !== "file" || !activeTab.dirty) return;
@@ -439,7 +481,6 @@ export function App() {
     [activeTerminalId]
   );
 
-  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -491,6 +532,14 @@ export function App() {
         e.preventDefault();
         setSidebarView("outline");
         setSidebarOpen(true);
+      } else if (e.shiftKey && key === "a") {
+        e.preventDefault();
+        setSidebarView("ai");
+        setSidebarOpen(true);
+      } else if (e.shiftKey && key === "m") {
+        e.preventDefault();
+        setSidebarView("mcp");
+        setSidebarOpen(true);
       }
     };
 
@@ -508,7 +557,6 @@ export function App() {
     notify,
   ]);
 
-  // Sidebar resize drag (supports left & right placement)
   const startSidebarResize = (e: React.MouseEvent) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -516,8 +564,8 @@ export function App() {
     const dir = settings.sidebarPosition === "right" ? -1 : 1;
     const onMove = (ev: MouseEvent) => {
       const next = Math.min(
-        540,
-        Math.max(180, startWidth + dir * (ev.clientX - startX))
+        560,
+        Math.max(200, startWidth + dir * (ev.clientX - startX))
       );
       setSidebarWidth(next);
     };
@@ -529,7 +577,6 @@ export function App() {
     window.addEventListener("mouseup", onUp);
   };
 
-  // Bottom panel resize drag
   const startTerminalResize = (e: React.MouseEvent) => {
     e.preventDefault();
     const startY = e.clientY;
@@ -573,6 +620,7 @@ export function App() {
       sidebarOpen={sidebarOpen}
       terminalOpen={bottomPanelOpen}
       gitChangesCount={gitChangesCount}
+      mcpConnectedCount={connectedMcpServers.length}
       settingsActive={activeTab?.kind === "settings"}
       onSelectView={handleSelectSidebar}
       onToggleTerminal={() => {
@@ -635,6 +683,34 @@ export function App() {
                 )
               );
             }}
+          />
+        )}
+        {sidebarView === "ai" && (
+          <AiPanel
+            workspacePath={workspacePath}
+            activeTab={activeTab}
+            problems={allProblems}
+            settings={settings}
+            connectedMcpServers={connectedMcpServers}
+            pendingAttachments={pendingAiAttachments}
+            onConsumeAttachments={() => setPendingAiAttachments([])}
+            onOpenSettings={openSettingsTab}
+            onFileModified={(p) => void handleAiModifiedFile(p)}
+            onNotify={notify}
+          />
+        )}
+        {sidebarView === "mcp" && (
+          <McpPanel
+            settings={settings}
+            connectedServers={connectedMcpServers}
+            onUpdateSettings={updateSettings}
+            onRefreshServers={refreshMcpServers}
+            onAttachResourceToAi={(label, content) => {
+              setPendingAiAttachments((prev) => [...prev, { label, content }]);
+              setSidebarView("ai");
+              setSidebarOpen(true);
+            }}
+            onNotify={notify}
           />
         )}
       </aside>
@@ -720,7 +796,7 @@ export function App() {
                 <div className="welcome-screen">
                   <div className="welcome-logo">VELOX IDE</div>
                   <p className="welcome-subtitle">
-                    Fast, customizable desktop IDE with LSP intelligence, PTY terminal, and Git
+                    Fast, customizable AI-native IDE with LSP, Ghost Text, Agents, and MCP
                   </p>
                   <div className="welcome-actions">
                     <button
@@ -731,6 +807,19 @@ export function App() {
                       <div>
                         <strong>Open Folder</strong>
                         <span>Ctrl+O</span>
+                      </div>
+                    </button>
+                    <button
+                      className="welcome-card"
+                      onClick={() => {
+                        setSidebarView("ai");
+                        setSidebarOpen(true);
+                      }}
+                    >
+                      <Sparkles size={18} />
+                      <div>
+                        <strong>AI Agent &amp; MCP</strong>
+                        <span>Ctrl+Shift+A</span>
                       </div>
                     </button>
                     <button

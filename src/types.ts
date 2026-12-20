@@ -54,7 +54,13 @@ export interface EditorTab {
   diffStaged?: boolean;
 }
 
-export type SidebarView = "explorer" | "search" | "git" | "outline";
+export type SidebarView =
+  | "explorer"
+  | "search"
+  | "git"
+  | "outline"
+  | "ai"
+  | "mcp";
 export type BottomPanelMode = "terminal" | "problems";
 
 export interface TerminalTab {
@@ -89,11 +95,41 @@ export interface LspServerConfig {
   enabled: boolean;
 }
 
+export type AiProviderKind = "openai" | "anthropic" | "ollama";
+
+export interface McpServerConfig {
+  id: string;
+  name: string;
+  transport: "stdio" | "http";
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  url: string;
+  enabled: boolean;
+}
+
+export interface McpServerSnapshot {
+  id: string;
+  transport: string;
+  tools: Array<{
+    name: string;
+    description?: string;
+    inputSchema?: Record<string, unknown>;
+  }>;
+  resources: Array<{
+    uri: string;
+    name?: string;
+    description?: string;
+    mimeType?: string;
+  }>;
+}
+
 export interface VeloxSettings {
   theme: ThemeId;
   accentColor: string;
   uiDensity: UiDensity;
   uiBorderRadius: number;
+  uiFontFamily: string;
   uiFontSize: number;
 
   sidebarPosition: SidebarPosition;
@@ -130,6 +166,17 @@ export interface VeloxSettings {
   lspEnabled: boolean;
   lspShowDiagnostics: boolean;
   lspServers: Record<string, LspServerConfig>;
+
+  aiProvider: AiProviderKind;
+  aiBaseUrl: string;
+  aiApiKey: string;
+  aiModel: string;
+  aiFimEnabled: boolean;
+  aiFimModel: string;
+  aiFimDelayMs: number;
+  aiAutoApproveSafeTools: boolean;
+
+  mcpServers: McpServerConfig[];
 }
 
 export interface LspDiagnosticItem {

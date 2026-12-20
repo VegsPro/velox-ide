@@ -32,12 +32,18 @@ import {
   type CompletionContext,
 } from "@codemirror/autocomplete";
 import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
+import { aiApi } from "../api/tauri";
 import { createCodeMirrorThemeExtension } from "../themes";
 import type {
   DocumentSymbolItem,
   LspDiagnosticItem,
   VeloxSettings,
 } from "../types";
+import { getBuiltinCompletionsForFile } from "../utils/completions";
+import {
+  createGhostTextExtension,
+  setGhostTextEffect,
+} from "../utils/ghostText";
 import { detectLanguage } from "../utils/language";
 import {
   ensureLspServer,
@@ -84,6 +90,8 @@ export function CodeEditor({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const serverKeyRef = useRef<string | null>(null);
+  const fimTimerRef = useRef<number | null>(null);
+  const fimSeqRef = useRef(0);
 
   const langCompartment = useRef(new Compartment());
   const themeCompartment = useRef(new Compartment());
@@ -111,42 +119,57 @@ export function CodeEditor({
 
   const buildCompletionExtension = (enabled: boolean) => {
     if (!enabled) return [];
-    return autocompletion({
-      activateOnTyping: true,
-      override: [
-        async (ctx: CompletionContext) => {
-          const wordMatch = ctx.matchBefore(/[\w$]+/);
-          const dotMatch = ctx.matchBefore(/\.\w*/);
-          if (!ctx.explicit && !wordMatch && !dotMatch) return null;
 
-          const fallback = await completeAnyWord(ctx);
-          const srvKey = serverKeyRef.current;
-          if (srvKey && settingsRef.current.lspEnabled) {
-            const lineInfo = ctx.state.doc.lineAt(ctx.pos);
-            const lspItems = await queryLspCompletions(
-              srvKey,
-              filePathRef.current,
-              lineInfo.number - 1,
-              ctx.pos - lineInfo.from
-            );
-            if (lspItems.length > 0) {
-              const from = wordMatch
-                ? wordMatch.from
-                : dotMatch
-                ? dotMatch.from + 1
-                : ctx.pos;
-              const seen = new Set(lspItems.map((i) => i.label));
-              const merged = [
-                ...lspItems,
-                ...(fallback?.options.filter((o) => !seen.has(o.label)) ?? []),
-              ];
-              return { from, options: merged };
-            }
-          }
-          return fallback;
-        },
-      ],
-    });
+    const extraSource = async (ctx: CompletionContext) => {
+      const wordMatch = ctx.matchBefore(/[\w$#.-]+/);
+      const dotMatch = ctx.matchBefore(/\.\w*/);
+      if (!ctx.explicit && !wordMatch && !dotMatch) return null;
+
+      const from = dotMatch
+        ? dotMatch.from + 1
+        : wordMatch
+        ? wordMatch.from
+        : ctx.pos;
+
+      const builtins = getBuiltinCompletionsForFile(filePathRef.current);
+      const wordRes = await completeAnyWord(ctx);
+      const wordOptions = wordRes?.options ?? [];
+
+      const srvKey = serverKeyRef.current;
+      let lspOptions: Awaited<ReturnType<typeof queryLspCompletions>> = [];
+      if (srvKey && settingsRef.current.lspEnabled) {
+        const lineInfo = ctx.state.doc.lineAt(ctx.pos);
+        lspOptions = await queryLspCompletions(
+          srvKey,
+          filePathRef.current,
+          lineInfo.number - 1,
+          ctx.pos - lineInfo.from
+        );
+      }
+
+      const seen = new Set<string>();
+      const combined = [];
+      for (const item of [...lspOptions, ...builtins, ...wordOptions]) {
+        if (!seen.has(item.label)) {
+          seen.add(item.label);
+          combined.push(item);
+        }
+      }
+      if (combined.length === 0) return null;
+      return {
+        from,
+        options: combined,
+        validFor: /^[\w$#-]*$/,
+      };
+    };
+
+    return [
+      autocompletion({
+        activateOnTyping: true,
+        maxRenderedOptions: 40,
+      }),
+      EditorState.languageData.of(() => [{ autocomplete: extraSource }]),
+    ];
   };
 
   // Mount editor once per tabId
@@ -180,9 +203,63 @@ export function CodeEditor({
       };
     });
 
+    const scheduleGhostText = (view: EditorView) => {
+      if (fimTimerRef.current) {
+        window.clearTimeout(fimTimerRef.current);
+      }
+      const cfg = settingsRef.current;
+      if (!cfg.aiFimEnabled) return;
+      if (cfg.aiProvider !== "ollama" && !cfg.aiApiKey.trim()) return;
+
+      const model = cfg.aiFimModel.trim() || cfg.aiModel.trim();
+      if (!model) return;
+
+      const requestSeq = ++fimSeqRef.current;
+      const cursorAtSchedule = view.state.selection.main.head;
+
+      fimTimerRef.current = window.setTimeout(() => {
+        const currentView = viewRef.current;
+        if (!currentView || fimSeqRef.current !== requestSeq) return;
+        const head = currentView.state.selection.main.head;
+        if (head !== cursorAtSchedule) return;
+
+        const doc = currentView.state.doc;
+        const prefixStart = Math.max(0, head - 2400);
+        const suffixEnd = Math.min(doc.length, head + 900);
+        const prefix = doc.sliceString(prefixStart, head);
+        const suffix = doc.sliceString(head, suffixEnd);
+        if (!prefix.trim()) return;
+
+        const langLabel = detectLanguage(filePathRef.current).label;
+        void aiApi
+          .completeFim({
+            provider: cfg.aiProvider,
+            baseUrl: cfg.aiBaseUrl,
+            apiKey: cfg.aiApiKey,
+            model,
+            language: langLabel,
+            prefix,
+            suffix,
+          })
+          .then((suggestion) => {
+            const v = viewRef.current;
+            if (!v || fimSeqRef.current !== requestSeq) return;
+            if (v.state.selection.main.head !== head) return;
+            if (!suggestion || !suggestion.trim()) return;
+            v.dispatch({
+              effects: setGhostTextEffect.of({ pos: head, text: suggestion }),
+            });
+          })
+          .catch(() => {
+            // Silently ignore transient FIM errors while typing
+          });
+      }, Math.max(200, cfg.aiFimDelayMs));
+    };
+
     const state = EditorState.create({
       doc: content,
       extensions: [
+        createGhostTextExtension(),
         gutterCompartment.current.of(
           currentSettings.editorLineNumbers ? [lineNumbers()] : []
         ),
@@ -263,6 +340,7 @@ export function CodeEditor({
                 nextText
               );
             }
+            scheduleGhostText(update.view);
           }
           if (update.selectionSet || update.docChanged) {
             const head = update.state.selection.main.head;
@@ -282,6 +360,9 @@ export function CodeEditor({
     onSymbolsRef.current(extractSymbolsFromEditorState(view.state));
 
     return () => {
+      if (fimTimerRef.current) {
+        window.clearTimeout(fimTimerRef.current);
+      }
       view.destroy();
       viewRef.current = null;
     };

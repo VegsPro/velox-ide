@@ -4,6 +4,25 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- **AI Agent & Streaming Chat (`Ctrl+Shift+A`):**
+  - CORS-free Rust streaming HTTP client (`ai_chat_stream`, `ai_chat_cancel`, `ai_complete_fim`, `ai_run_command`) supporting **OpenAI-compatible** (OpenAI, OpenRouter, DeepSeek, Groq, LM Studio), **Anthropic** (Claude Messages API), and **local Ollama**.
+  - Autonomous **Agent Mode** with tool-calling loop (`read_file`, `write_file`, `edit_file`, `list_directory`, `search_files`, and user-confirmed `run_command`) plus **Ask Mode**.
+  - Context attachment buttons (`+ File`, `+ Problems`, and MCP resources) and automatic reloading of open editor tabs modified by the agent.
+- **AI Inline Autocomplete (Ghost Text):**
+  - Real-time translucent inline code suggestions at the cursor powered by `ai_complete_fim` (press `Tab` to accept, `Esc` to dismiss).
+  - Configurable provider, dedicated completion model, and debounce delay in Settings.
+- **Full MCP Client (`Ctrl+Shift+M`):**
+  - Rust Model Context Protocol client (`mcp_connect`, `mcp_disconnect`, `mcp_list_servers`, `mcp_call_tool`, `mcp_read_resource`) supporting both **`stdio`** local server processes and **`http`** remote MCP servers.
+  - Dedicated **MCP Servers** sidebar to add, connect, disconnect, inspect tools/resources, and attach MCP resources to AI Chat.
+  - All tools from connected MCP servers are automatically exposed to the AI Agent (`mcp__<server>__<tool>`).
+
+### Fixed
+- **Reliable Autocomplete Across All Languages:** Replaced `autocompletion({ override })` (which previously suppressed CodeMirror's native `@codemirror/lang-*` completion sources) with `EditorState.languageData`, merged with LSP completions, built-in keyword/snippet dictionaries (`JS/TS/React`, `Rust`, `Python`, `Go`, `C/C++`), and document word completion.
+- **Bundled Fonts & Live Typography Customization:** Bundled `@fontsource/jetbrains-mono`, `@fontsource/fira-code`, `@fontsource/ibm-plex-mono`, and `@fontsource/inter` locally so font presets always render distinctly offline; fixed CSS variable overrides on `.cm-editor`, `.cm-scroller`, `.cm-content`, `.cm-gutters`, ligature `font-feature-settings`, `tab-size`, and added UI Font Family & Font Preview in Settings.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

@@ -8,12 +8,14 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Sparkles,
   Terminal,
   Type,
 } from "lucide-react";
 import { lspApi, settingsApi } from "../api/tauri";
 import { THEME_PRESETS } from "../themes";
 import type {
+  AiProviderKind,
   FolderArrowStyle,
   IconPackId,
   LspServerInfo,
@@ -39,6 +41,7 @@ type SettingsCategory =
   | "icons"
   | "layout"
   | "terminal"
+  | "ai"
   | "lsp"
   | "json";
 
@@ -52,13 +55,66 @@ const ACCENT_SWATCHES = [
   "#ef4444",
 ];
 
-const FONT_PRESETS = [
-  "'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, monospace",
-  "'Cascadia Code', Consolas, monospace",
-  "'Fira Code', monospace",
-  "Consolas, 'Courier New', monospace",
-  "'IBM Plex Mono', monospace",
-  "'Source Code Pro', monospace",
+const EDITOR_FONT_PRESETS = [
+  { label: "JetBrains Mono (Bundled)", value: "'JetBrains Mono', monospace" },
+  { label: "Fira Code (Bundled)", value: "'Fira Code', monospace" },
+  { label: "IBM Plex Mono (Bundled)", value: "'IBM Plex Mono', monospace" },
+  { label: "Cascadia Code (System)", value: "'Cascadia Code', Consolas, monospace" },
+  { label: "Consolas (System)", value: "Consolas, 'Courier New', monospace" },
+];
+
+const UI_FONT_PRESETS = [
+  {
+    label: "Inter (Bundled)",
+    value: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif",
+  },
+  { label: "Segoe UI / System", value: "'Segoe UI', system-ui, sans-serif" },
+  { label: "JetBrains Mono UI", value: "'JetBrains Mono', monospace" },
+  { label: "IBM Plex Mono UI", value: "'IBM Plex Mono', monospace" },
+];
+
+const AI_PRESETS: Array<{
+  label: string;
+  provider: AiProviderKind;
+  baseUrl: string;
+  model: string;
+}> = [
+  {
+    label: "OpenAI",
+    provider: "openai",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+  },
+  {
+    label: "Anthropic (Claude)",
+    provider: "anthropic",
+    baseUrl: "https://api.anthropic.com/v1",
+    model: "claude-sonnet-4-20250514",
+  },
+  {
+    label: "OpenRouter",
+    provider: "openai",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "anthropic/claude-3.5-sonnet",
+  },
+  {
+    label: "DeepSeek",
+    provider: "openai",
+    baseUrl: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+  },
+  {
+    label: "Groq",
+    provider: "openai",
+    baseUrl: "https://api.groq.com/openai/v1",
+    model: "llama-3.3-70b-versatile",
+  },
+  {
+    label: "Ollama (Local)",
+    provider: "ollama",
+    baseUrl: "http://localhost:11434/v1",
+    model: "qwen2.5-coder:7b",
+  },
 ];
 
 export function SettingsView({
@@ -68,7 +124,9 @@ export function SettingsView({
 }: SettingsViewProps) {
   const [category, setCategory] = useState<SettingsCategory>("appearance");
   const [filter, setFilter] = useState("");
-  const [settingsPath, setSettingsPath] = useState<string>("~/.velox-ide/settings.json");
+  const [settingsPath, setSettingsPath] = useState<string>(
+    "~/.velox-ide/settings.json"
+  );
   const [jsonDraft, setJsonDraft] = useState(() =>
     JSON.stringify(settings, null, 2)
   );
@@ -133,6 +191,7 @@ export function SettingsView({
     { id: "icons", label: "Icons & Explorer", icon: <FolderTree size={15} /> },
     { id: "layout", label: "Interface Layout", icon: <Layout size={15} /> },
     { id: "terminal", label: "Terminal", icon: <Terminal size={15} /> },
+    { id: "ai", label: "AI & Autocomplete", icon: <Sparkles size={15} /> },
     { id: "lsp", label: "LSP & Intelligence", icon: <Cpu size={15} /> },
     { id: "json", label: "settings.json", icon: <FileJson size={15} /> },
   ];
@@ -303,18 +362,39 @@ export function SettingsView({
               <section className="settings-section">
                 <h3>Editor &amp; Typography</h3>
 
+                <div
+                  className="font-preview-box"
+                  style={{
+                    fontFamily: settings.editorFontFamily,
+                    fontSize: `${settings.editorFontSize}px`,
+                    lineHeight: settings.editorLineHeight,
+                    fontVariantLigatures: settings.editorFontLigatures
+                      ? "normal"
+                      : "none",
+                    fontFeatureSettings: settings.editorFontLigatures
+                      ? '"liga" 1, "calt" 1'
+                      : '"liga" 0, "calt" 0',
+                  }}
+                >
+                  <code>
+                    {"const velox = (x: number) => x !== 0 && x >= 1 ? \"fast\" : \"idle\";"}
+                  </code>
+                </div>
+
                 <div className="setting-row">
                   <div>
                     <div className="setting-label">Editor Font Family</div>
                     <div className="setting-desc">
-                      Choose a preset or enter any installed monospace font stack.
+                      Select a bundled font or enter any installed monospace font name.
                     </div>
                   </div>
                   <div className="setting-stack">
                     <select
                       className="select-input"
                       value={
-                        FONT_PRESETS.includes(settings.editorFontFamily)
+                        EDITOR_FONT_PRESETS.some(
+                          (f) => f.value === settings.editorFontFamily
+                        )
                           ? settings.editorFontFamily
                           : "__custom__"
                       }
@@ -324,9 +404,9 @@ export function SettingsView({
                         }
                       }}
                     >
-                      {FONT_PRESETS.map((f) => (
-                        <option key={f} value={f}>
-                          {f.split(",")[0].replace(/'/g, "")}
+                      {EDITOR_FONT_PRESETS.map((f) => (
+                        <option key={f.value} value={f.value}>
+                          {f.label}
                         </option>
                       ))}
                       <option value="__custom__">Custom...</option>
@@ -345,9 +425,7 @@ export function SettingsView({
                     <div className="setting-label">
                       Editor Font Size ({settings.editorFontSize}px)
                     </div>
-                    <div className="setting-desc">
-                      Code font size in pixels.
-                    </div>
+                    <div className="setting-desc">Code font size in pixels.</div>
                   </div>
                   <input
                     type="range"
@@ -418,7 +496,7 @@ export function SettingsView({
                   <div>
                     <div className="setting-label">Font Ligatures</div>
                     <div className="setting-desc">
-                      Render programming ligatures (e.g. =&gt;, !==, -&gt;) when supported by the font.
+                      Render ligatures (=&gt;, !==, &gt;=) in JetBrains Mono / Fira Code.
                     </div>
                   </div>
                   <input
@@ -464,7 +542,7 @@ export function SettingsView({
                   <div>
                     <div className="setting-label">Autocomplete Suggestions</div>
                     <div className="setting-desc">
-                      Show code completion hints while typing.
+                      Show code completion hints while typing (Ctrl+Space).
                     </div>
                   </div>
                   <input
@@ -491,7 +569,9 @@ export function SettingsView({
                     }
                   >
                     <option value="off">Off</option>
-                    <option value="afterDelay">After Delay ({settings.autoSaveDelayMs}ms)</option>
+                    <option value="afterDelay">
+                      After Delay ({settings.autoSaveDelayMs}ms)
+                    </option>
                   </select>
                 </div>
               </section>
@@ -576,16 +656,77 @@ export function SettingsView({
               "activity",
               "status",
               "breadcrumbs",
-              "ui"
+              "ui",
+              "font"
             ) && (
               <section className="settings-section">
-                <h3>Interface Layout</h3>
+                <h3>Interface Layout &amp; UI Font</h3>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">UI Font Family</div>
+                    <div className="setting-desc">
+                      Font used across sidebars, tabs, menus, and settings.
+                    </div>
+                  </div>
+                  <div className="setting-stack">
+                    <select
+                      className="select-input"
+                      value={
+                        UI_FONT_PRESETS.some(
+                          (f) => f.value === settings.uiFontFamily
+                        )
+                          ? settings.uiFontFamily
+                          : "__custom__"
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== "__custom__") {
+                          patch("uiFontFamily", e.target.value);
+                        }
+                      }}
+                    >
+                      {UI_FONT_PRESETS.map((f) => (
+                        <option key={f.value} value={f.value}>
+                          {f.label}
+                        </option>
+                      ))}
+                      <option value="__custom__">Custom...</option>
+                    </select>
+                    <input
+                      type="text"
+                      className="setting-text-input"
+                      value={settings.uiFontFamily}
+                      onChange={(e) => patch("uiFontFamily", e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      UI Font Size ({settings.uiFontSize}px)
+                    </div>
+                    <div className="setting-desc">
+                      Scales menus, sidebar, tabs, and panels.
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={11}
+                    max={17}
+                    step={0.5}
+                    value={settings.uiFontSize}
+                    onChange={(e) =>
+                      patch("uiFontSize", Number(e.target.value))
+                    }
+                  />
+                </div>
 
                 <div className="setting-row">
                   <div>
                     <div className="setting-label">Sidebar Position</div>
                     <div className="setting-desc">
-                      Place Explorer, Search, Git, and Outline on the left or right.
+                      Place Explorer, Search, Git, AI, and MCP on the left or right.
                     </div>
                   </div>
                   <select
@@ -598,27 +739,6 @@ export function SettingsView({
                     <option value="left">Left</option>
                     <option value="right">Right</option>
                   </select>
-                </div>
-
-                <div className="setting-row">
-                  <div>
-                    <div className="setting-label">
-                      UI Font Size ({settings.uiFontSize}px)
-                    </div>
-                    <div className="setting-desc">
-                      Base font size for menus, sidebar, tabs, and panels.
-                    </div>
-                  </div>
-                  <input
-                    type="range"
-                    min={11}
-                    max={16}
-                    step={0.5}
-                    value={settings.uiFontSize}
-                    onChange={(e) =>
-                      patch("uiFontSize", Number(e.target.value))
-                    }
-                  />
                 </div>
 
                 <div className="setting-row">
@@ -686,7 +806,14 @@ export function SettingsView({
             )}
 
           {(q || category === "terminal") &&
-            matchesFilter("terminal", "shell", "cursor", "scrollback", "pty") && (
+            matchesFilter(
+              "terminal",
+              "shell",
+              "cursor",
+              "scrollback",
+              "pty",
+              "font"
+            ) && (
               <section className="settings-section">
                 <h3>Integrated Terminal</h3>
 
@@ -762,16 +889,42 @@ export function SettingsView({
                 <div className="setting-row">
                   <div>
                     <div className="setting-label">Terminal Font Family</div>
-                    <div className="setting-desc">Monospace font used in xterm.js.</div>
+                    <div className="setting-desc">
+                      Monospace font used in xterm.js.
+                    </div>
                   </div>
-                  <input
-                    type="text"
-                    className="setting-text-input"
-                    value={settings.terminalFontFamily}
-                    onChange={(e) =>
-                      patch("terminalFontFamily", e.target.value)
-                    }
-                  />
+                  <div className="setting-stack">
+                    <select
+                      className="select-input"
+                      value={
+                        EDITOR_FONT_PRESETS.some(
+                          (f) => f.value === settings.terminalFontFamily
+                        )
+                          ? settings.terminalFontFamily
+                          : "__custom__"
+                      }
+                      onChange={(e) => {
+                        if (e.target.value !== "__custom__") {
+                          patch("terminalFontFamily", e.target.value);
+                        }
+                      }}
+                    >
+                      {EDITOR_FONT_PRESETS.map((f) => (
+                        <option key={f.value} value={f.value}>
+                          {f.label}
+                        </option>
+                      ))}
+                      <option value="__custom__">Custom...</option>
+                    </select>
+                    <input
+                      type="text"
+                      className="setting-text-input"
+                      value={settings.terminalFontFamily}
+                      onChange={(e) =>
+                        patch("terminalFontFamily", e.target.value)
+                      }
+                    />
+                  </div>
                 </div>
 
                 <div className="setting-row">
@@ -853,6 +1006,157 @@ export function SettingsView({
               </section>
             )}
 
+          {(q || category === "ai") &&
+            matchesFilter(
+              "ai",
+              "agent",
+              "model",
+              "key",
+              "ghost",
+              "fim",
+              "ollama",
+              "openai",
+              "anthropic"
+            ) && (
+              <section className="settings-section">
+                <h3>AI Agent &amp; Ghost Text Autocomplete</h3>
+
+                <div className="ai-preset-row">
+                  {AI_PRESETS.map((p) => (
+                    <button
+                      key={p.label}
+                      className="secondary-btn"
+                      onClick={() =>
+                        onUpdateSettings({
+                          ...settings,
+                          aiProvider: p.provider,
+                          aiBaseUrl: p.baseUrl,
+                          aiModel: p.model,
+                        })
+                      }
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Provider API Format</div>
+                    <div className="setting-desc">
+                      OpenAI-compatible covers OpenAI, OpenRouter, DeepSeek, Groq, and LM Studio.
+                    </div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.aiProvider}
+                    onChange={(e) =>
+                      patch("aiProvider", e.target.value as AiProviderKind)
+                    }
+                  >
+                    <option value="openai">OpenAI Compatible</option>
+                    <option value="anthropic">Anthropic (Messages API)</option>
+                    <option value="ollama">Ollama (Local, no key)</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Base URL</div>
+                    <div className="setting-desc">API endpoint base URL.</div>
+                  </div>
+                  <input
+                    type="text"
+                    className="setting-text-input"
+                    value={settings.aiBaseUrl}
+                    onChange={(e) => patch("aiBaseUrl", e.target.value)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">API Key</div>
+                    <div className="setting-desc">
+                      Stored locally in ~/.velox-ide/settings.json (not needed for local Ollama).
+                    </div>
+                  </div>
+                  <input
+                    type="password"
+                    className="setting-text-input"
+                    placeholder="sk-..."
+                    value={settings.aiApiKey}
+                    onChange={(e) => patch("aiApiKey", e.target.value)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Agent Chat Model</div>
+                    <div className="setting-desc">
+                      Model used in the AI Agent sidebar (e.g. gpt-4o-mini, claude-sonnet-4-20250514, qwen2.5-coder:7b).
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    className="setting-text-input"
+                    value={settings.aiModel}
+                    onChange={(e) => patch("aiModel", e.target.value)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">AI Ghost Text Autocomplete</div>
+                    <div className="setting-desc">
+                      Show inline gray AI code suggestions while typing (press Tab to accept, Esc to dismiss).
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.aiFimEnabled}
+                    onChange={(e) => patch("aiFimEnabled", e.target.checked)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Ghost Text Model (Optional)</div>
+                    <div className="setting-desc">
+                      Leave blank to reuse the Agent model, or specify a faster model.
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    className="setting-text-input"
+                    placeholder="Same as Agent model"
+                    value={settings.aiFimModel}
+                    onChange={(e) => patch("aiFimModel", e.target.value)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      Ghost Text Delay ({settings.aiFimDelayMs}ms)
+                    </div>
+                    <div className="setting-desc">
+                      Debounce wait after typing before requesting inline AI suggestion.
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={200}
+                    max={1500}
+                    step={50}
+                    value={settings.aiFimDelayMs}
+                    onChange={(e) =>
+                      patch("aiFimDelayMs", Number(e.target.value))
+                    }
+                  />
+                </div>
+              </section>
+            )}
+
           {(q || category === "lsp") &&
             matchesFilter("lsp", "language", "diagnostics", "server") && (
               <section className="settings-section">
@@ -869,7 +1173,9 @@ export function SettingsView({
 
                 <div className="setting-row">
                   <div>
-                    <div className="setting-label">Enable Language Servers (LSP)</div>
+                    <div className="setting-label">
+                      Enable Language Servers (LSP)
+                    </div>
                     <div className="setting-desc">
                       Auto-connect to installed language servers for completion, hover, diagnostics, and Go to Definition (F12).
                     </div>
