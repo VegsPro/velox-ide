@@ -141,6 +141,7 @@ async fn send_mcp_request(
             }
 
             let pending_clone = Arc::clone(pending);
+            let method_owned = method.to_string();
             tauri::async_runtime::spawn_blocking(move || {
                 match rx.recv_timeout(Duration::from_secs(20)) {
                     Ok(resp) => {
@@ -154,7 +155,7 @@ async fn send_mcp_request(
                         if let Ok(mut map) = pending_clone.lock() {
                             map.remove(&id);
                         }
-                        Err(format!("MCP request '{method}' timed out"))
+                        Err(format!("MCP request '{method_owned}' timed out"))
                     }
                 }
             })
