@@ -221,13 +221,14 @@ export const THEME_PRESETS: Record<ThemeId, ThemePalette> = {
 
 export function createCodeMirrorThemeExtension(settings: VeloxSettings): Extension[] {
   const palette = THEME_PRESETS[settings.theme] ?? THEME_PRESETS["velox-midnight"];
+  const hasWallpaper = Boolean(settings.backgroundImage?.trim());
 
   const editorTheme = EditorView.theme(
     {
       "&": {
         height: "100%",
         fontSize: `${settings.editorFontSize}px`,
-        backgroundColor: palette.bgEditor,
+        backgroundColor: hasWallpaper ? "transparent" : palette.bgEditor,
         color: palette.textPrimary,
       },
       ".cm-content": {
@@ -244,7 +245,7 @@ export function createCodeMirrorThemeExtension(settings: VeloxSettings): Extensi
         lineHeight: String(settings.editorLineHeight),
       },
       ".cm-gutters": {
-        backgroundColor: palette.bgEditor,
+        backgroundColor: hasWallpaper ? "transparent" : palette.bgEditor,
         borderRight: `1px solid ${palette.border}`,
         color: palette.gutterText,
       },
@@ -328,14 +329,169 @@ export function getTerminalTheme(settings: VeloxSettings): ITheme {
   };
 }
 
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace("#", "").trim();
+  if (clean.length !== 6) return hex;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if ([r, g, b].some(Number.isNaN)) return hex;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export const WALLPAPER_PRESETS: Array<{
+  id: string;
+  label: string;
+  cssBackground: string;
+}> = [
+  {
+    id: "",
+    label: "None (Solid Theme)",
+    cssBackground: "none",
+  },
+  {
+    id: "preset:aurora",
+    label: "Aurora Glow",
+    cssBackground:
+      "radial-gradient(circle at 18% 22%, rgba(56, 189, 248, 0.45), transparent 45%), radial-gradient(circle at 82% 28%, rgba(168, 85, 247, 0.42), transparent 50%), radial-gradient(circle at 50% 85%, rgba(16, 185, 129, 0.35), transparent 50%), linear-gradient(135deg, #060913 0%, #0f172a 50%, #090d16 100%)",
+  },
+  {
+    id: "preset:cybergrid",
+    label: "Cyber Grid",
+    cssBackground:
+      "linear-gradient(rgba(59, 130, 246, 0.14) 1px, transparent 1px), linear-gradient(90deg, rgba(59, 130, 246, 0.14) 1px, transparent 1px), radial-gradient(circle at 50% 30%, rgba(236, 72, 153, 0.25), transparent 60%), linear-gradient(180deg, #090b14 0%, #0d1224 100%)",
+  },
+  {
+    id: "preset:nebula",
+    label: "Nebula Sunset",
+    cssBackground:
+      "radial-gradient(circle at 25% 75%, rgba(249, 115, 22, 0.38), transparent 48%), radial-gradient(circle at 75% 20%, rgba(99, 102, 241, 0.45), transparent 50%), linear-gradient(145deg, #0d0a1a 0%, #1a1026 60%, #090c14 100%)",
+  },
+];
+
+export const CUSTOM_CSS_PRESETS: Array<{
+  id: string;
+  label: string;
+  description: string;
+  css: string;
+}> = [
+  {
+    id: "cyberpunk",
+    label: "Cyberpunk Neon",
+    description: "Glowing cyan/magenta borders, angled tabs, neon active rails.",
+    css: `/* Velox Cyberpunk Neon Overhaul */
+.activity-bar, .sidebar, .status-bar {
+  border-color: rgba(0, 240, 255, 0.28) !important;
+}
+.editor-tab.active {
+  box-shadow: inset 0 2px 0 #00f0ff, 0 0 14px rgba(0, 240, 255, 0.22);
+  color: #00f0ff;
+}
+.activity-btn.active {
+  color: #00f0ff;
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.28);
+}
+.primary-btn {
+  background: linear-gradient(135deg, #00f0ff, #ff007f);
+  color: #05070c;
+  font-weight: 700;
+}
+.welcome-logo {
+  background: linear-gradient(90deg, #00f0ff, #ff007f);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}`,
+  },
+  {
+    id: "islands",
+    label: "Floating Zen Islands",
+    description: "Modern spaced cards with rounded floating sidebar, editor, and terminal.",
+    css: `/* Velox Floating Island Layout */
+.ide-main {
+  gap: 8px;
+  padding: 8px;
+}
+.activity-bar, .sidebar, .workspace-column, .terminal-panel {
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+.resizer-vertical, .resizer-horizontal {
+  background: transparent !important;
+}
+.editor-tab {
+  border-radius: 8px 8px 0 0;
+  margin-top: 4px;
+}`,
+  },
+  {
+    id: "retro-crt",
+    label: "Retro CRT Terminal",
+    description: "Sharp 0px corners, phosphor green tint, terminal-first aesthetic.",
+    css: `/* Retro CRT Hacker Theme */
+* {
+  border-radius: 0px !important;
+  font-family: var(--font-mono) !important;
+}
+.ide-shell {
+  color: #7cfc98;
+}
+.editor-tab.active, .activity-btn.active::before {
+  box-shadow: inset 0 2px 0 #22c55e;
+}
+.status-bar {
+  background: #061209 !important;
+  border-top: 1px solid #22c55e !important;
+}`,
+  },
+  {
+    id: "frosted",
+    label: "Frosted Glass",
+    description: "Soft pill tabs, extra smooth blur, subtle translucent borders.",
+    css: `/* Frosted Glassmorphism */
+.editor-tabs {
+  padding: 4px 6px;
+  gap: 6px;
+  height: 40px;
+}
+.editor-tab {
+  border: 1px solid transparent;
+  border-radius: 999px !important;
+  height: 28px;
+}
+.editor-tab.active {
+  box-shadow: none;
+  border-color: var(--accent);
+  background: var(--bg-active);
+}`,
+  },
+];
+
 export function applyThemeToDocument(settings: VeloxSettings): void {
   const palette = THEME_PRESETS[settings.theme] ?? THEME_PRESETS["velox-midnight"];
   const root = document.documentElement.style;
+  const hasWallpaper = Boolean(settings.backgroundImage?.trim());
+  const op = hasWallpaper
+    ? Math.min(1, Math.max(0.45, settings.surfaceOpacity))
+    : 1;
 
-  root.setProperty("--bg-root", palette.bgRoot);
-  root.setProperty("--bg-panel", palette.bgPanel);
-  root.setProperty("--bg-editor", palette.bgEditor);
-  root.setProperty("--bg-elevated", palette.bgElevated);
+  root.setProperty(
+    "--bg-root",
+    hasWallpaper ? hexToRgba(palette.bgRoot, Math.min(1, op + 0.06)) : palette.bgRoot
+  );
+  root.setProperty(
+    "--bg-panel",
+    hasWallpaper ? hexToRgba(palette.bgPanel, op) : palette.bgPanel
+  );
+  root.setProperty(
+    "--bg-editor",
+    hasWallpaper ? hexToRgba(palette.bgEditor, Math.max(0.45, op - 0.04)) : palette.bgEditor
+  );
+  root.setProperty(
+    "--bg-elevated",
+    hasWallpaper ? hexToRgba(palette.bgElevated, Math.min(1, op + 0.06)) : palette.bgElevated
+  );
   root.setProperty("--bg-hover", palette.bgHover);
   root.setProperty("--bg-active", palette.bgActive);
   root.setProperty("--border", palette.border);
@@ -361,6 +517,10 @@ export function applyThemeToDocument(settings: VeloxSettings): void {
     settings.editorFontLigatures ? '"liga" 1, "calt" 1' : '"liga" 0, "calt" 0'
   );
   root.setProperty("--editor-tab-size", String(settings.editorTabSize));
+  root.setProperty(
+    "--panel-backdrop",
+    hasWallpaper && settings.panelBlur > 0 ? `blur(${settings.panelBlur}px)` : "none"
+  );
 
   const rowHeight =
     settings.uiDensity === "compact"
@@ -377,4 +537,19 @@ export function applyThemeToDocument(settings: VeloxSettings): void {
       ? "14px"
       : "10px";
   root.setProperty("--panel-padding", panelPadding);
+}
+
+export function applyCustomCssToDocument(settings: VeloxSettings): void {
+  const styleId = "velox-user-custom-css";
+  let el = document.getElementById(styleId) as HTMLStyleElement | null;
+  if (!settings.customCssEnabled || !settings.customCss.trim()) {
+    if (el) el.textContent = "";
+    return;
+  }
+  if (!el) {
+    el = document.createElement("style");
+    el.id = styleId;
+    document.head.appendChild(el);
+  }
+  el.textContent = settings.customCss;
 }

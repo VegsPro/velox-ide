@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Braces,
   Files,
   FolderOpen,
@@ -18,10 +19,12 @@ interface ActivityBarProps {
   gitChangesCount: number;
   mcpConnectedCount: number;
   settingsActive: boolean;
+  guidesActive: boolean;
   onSelectView: (view: SidebarView) => void;
   onToggleTerminal: () => void;
   onOpenFolder: () => void;
   onOpenSettings: () => void;
+  onOpenGuides: () => void;
 }
 
 export function ActivityBar({
@@ -31,10 +34,12 @@ export function ActivityBar({
   gitChangesCount,
   mcpConnectedCount,
   settingsActive,
+  guidesActive,
   onSelectView,
   onToggleTerminal,
   onOpenFolder,
   onOpenSettings,
+  onOpenGuides,
 }: ActivityBarProps) {
   return (
     <aside className="activity-bar" aria-label="Activity Bar">
@@ -111,6 +116,14 @@ export function ActivityBar({
           title="Open Folder (Ctrl+O)"
         >
           <FolderOpen size={20} strokeWidth={1.75} />
+        </button>
+
+        <button
+          className={`activity-btn ${guidesActive ? "active" : ""}`}
+          onClick={onOpenGuides}
+          title="IDE Guides & Documentation (F1)"
+        >
+          <BookOpen size={20} strokeWidth={1.75} />
         </button>
 
         <button

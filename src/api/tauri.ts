@@ -22,6 +22,24 @@ export async function pickWorkspaceFolder(): Promise<string | null> {
   return null;
 }
 
+export async function pickBackgroundImageFile(): Promise<string | null> {
+  const selected = await open({
+    directory: false,
+    multiple: false,
+    title: "Select Background Wallpaper",
+    filters: [
+      {
+        name: "Images",
+        extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"],
+      },
+    ],
+  });
+  if (typeof selected === "string") {
+    return selected.replace(/\\/g, "/");
+  }
+  return null;
+}
+
 export const fsApi = {
   listDirectory: (dirPath: string) =>
     invoke<FileEntry[]>("list_directory", { dirPath }),
@@ -51,6 +69,8 @@ export const fsApi = {
       caseSensitive,
       maxResults,
     }),
+  readImageDataUrl: (filePath: string) =>
+    invoke<string>("read_image_data_url", { filePath }),
 };
 
 export const ptyApi = {

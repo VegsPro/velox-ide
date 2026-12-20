@@ -3,7 +3,9 @@ import {
   Cpu,
   FileJson,
   FolderTree,
+  Image,
   Layout,
+  Paintbrush,
   Palette,
   RefreshCw,
   RotateCcw,
@@ -12,8 +14,12 @@ import {
   Terminal,
   Type,
 } from "lucide-react";
-import { lspApi, settingsApi } from "../api/tauri";
-import { THEME_PRESETS } from "../themes";
+import { lspApi, pickBackgroundImageFile, settingsApi } from "../api/tauri";
+import {
+  CUSTOM_CSS_PRESETS,
+  THEME_PRESETS,
+  WALLPAPER_PRESETS,
+} from "../themes";
 import type {
   AiProviderKind,
   FolderArrowStyle,
@@ -37,6 +43,7 @@ interface SettingsViewProps {
 
 type SettingsCategory =
   | "appearance"
+  | "css"
   | "editor"
   | "icons"
   | "layout"
@@ -186,7 +193,8 @@ export function SettingsView({
     label: string;
     icon: React.ReactNode;
   }> = [
-    { id: "appearance", label: "Themes & Colors", icon: <Palette size={15} /> },
+    { id: "appearance", label: "Themes & Wallpaper", icon: <Palette size={15} /> },
+    { id: "css", label: "Custom CSS Design", icon: <Paintbrush size={15} /> },
     { id: "editor", label: "Editor & Fonts", icon: <Type size={15} /> },
     { id: "icons", label: "Icons & Explorer", icon: <FolderTree size={15} /> },
     { id: "layout", label: "Interface Layout", icon: <Layout size={15} /> },
@@ -345,6 +353,278 @@ export function SettingsView({
                       patch("uiBorderRadius", Number(e.target.value))
                     }
                   />
+                </div>
+
+                <h3 style={{ marginTop: 26 }}>
+                  <Image size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                  Background Image &amp; Glassmorphism
+                </h3>
+
+                <div className="wallpaper-preset-row">
+                  {WALLPAPER_PRESETS.map((wp) => (
+                    <button
+                      key={wp.id || "none"}
+                      className={`wallpaper-preset-card ${
+                        settings.backgroundImage === wp.id ? "selected" : ""
+                      }`}
+                      onClick={() => patch("backgroundImage", wp.id)}
+                    >
+                      <div
+                        className="wallpaper-thumb"
+                        style={{
+                          background: wp.cssBackground === "none" ? "var(--bg-elevated)" : wp.cssBackground,
+                        }}
+                      />
+                      <span>{wp.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Custom Wallpaper Image</div>
+                    <div className="setting-desc">
+                      Choose a local image (PNG, JPG, WebP, GIF, SVG) or paste an image URL.
+                    </div>
+                  </div>
+                  <div className="setting-stack">
+                    <div className="wallpaper-btn-row">
+                      <button
+                        className="primary-btn"
+                        onClick={() => {
+                          void pickBackgroundImageFile().then((file) => {
+                            if (file) {
+                              patch("backgroundImage", file);
+                              onNotify("Wallpaper updated");
+                            }
+                          });
+                        }}
+                      >
+                        Choose Image...
+                      </button>
+                      {settings.backgroundImage && (
+                        <button
+                          className="secondary-btn"
+                          onClick={() => patch("backgroundImage", "")}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      className="setting-text-input"
+                      placeholder="File path, https://... URL, or preset:aurora"
+                      value={settings.backgroundImage}
+                      onChange={(e) => patch("backgroundImage", e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Background Fit</div>
+                    <div className="setting-desc">
+                      How the wallpaper scales inside the IDE window.
+                    </div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.backgroundSize}
+                    onChange={(e) =>
+                      patch(
+                        "backgroundSize",
+                        e.target.value as "cover" | "contain" | "auto"
+                      )
+                    }
+                  >
+                    <option value="cover">Cover (Fill Screen)</option>
+                    <option value="contain">Contain (Fit Inside)</option>
+                    <option value="auto">Original Size</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      Panel Opacity ({Math.round(settings.surfaceOpacity * 100)}%)
+                    </div>
+                    <div className="setting-desc">
+                      Controls transparency of editor, sidebar, and terminal over your wallpaper.
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.45}
+                    max={1}
+                    step={0.02}
+                    value={settings.surfaceOpacity}
+                    onChange={(e) =>
+                      patch("surfaceOpacity", Number(e.target.value))
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      Glass Backdrop Blur ({settings.panelBlur}px)
+                    </div>
+                    <div className="setting-desc">
+                      Frosted glass blur behind panels and sidebars.
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={24}
+                    step={1}
+                    value={settings.panelBlur}
+                    onChange={(e) => patch("panelBlur", Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      Wallpaper Blur ({settings.backgroundBlur}px)
+                    </div>
+                    <div className="setting-desc">
+                      Softens the background image itself for cleaner code readability.
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={24}
+                    step={1}
+                    value={settings.backgroundBlur}
+                    onChange={(e) =>
+                      patch("backgroundBlur", Number(e.target.value))
+                    }
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      Wallpaper Brightness ({Math.round(settings.backgroundBrightness * 100)}%)
+                    </div>
+                    <div className="setting-desc">
+                      Dim or brighten the background image.
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={1.4}
+                    step={0.05}
+                    value={settings.backgroundBrightness}
+                    onChange={(e) =>
+                      patch("backgroundBrightness", Number(e.target.value))
+                    }
+                  />
+                </div>
+              </section>
+            )}
+
+          {(q || category === "css") &&
+            matchesFilter("css", "style", "custom", "design", "preset", "glass") && (
+              <section className="settings-section">
+                <div className="settings-section-head">
+                  <h3>Custom CSS Design Engine</h3>
+                  <label className="inline-check">
+                    <input
+                      type="checkbox"
+                      checked={settings.customCssEnabled}
+                      onChange={(e) =>
+                        patch("customCssEnabled", e.target.checked)
+                      }
+                    />
+                    <span>Enable Custom CSS</span>
+                  </label>
+                </div>
+
+                <p className="setting-desc" style={{ maxWidth: "none", marginBottom: 14 }}>
+                  Override any CSS variable or component style in real time to completely redesign Velox IDE.
+                </p>
+
+                <div className="css-presets-grid">
+                  {CUSTOM_CSS_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      className="css-preset-card"
+                      onClick={() =>
+                        onUpdateSettings({
+                          ...settings,
+                          customCssEnabled: true,
+                          customCss: preset.css,
+                        })
+                      }
+                    >
+                      <strong>{preset.label}</strong>
+                      <span>{preset.description}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="css-toolbar">
+                  <button
+                    className="secondary-btn"
+                    onClick={() => {
+                      const input = document.createElement("input");
+                      input.type = "file";
+                      input.accept = ".css,text/css";
+                      input.onchange = async () => {
+                        const file = input.files?.[0];
+                        if (!file) return;
+                        const text = await file.text();
+                        onUpdateSettings({
+                          ...settings,
+                          customCssEnabled: true,
+                          customCss: text,
+                        });
+                        onNotify(`Imported ${file.name}`);
+                      };
+                      input.click();
+                    }}
+                  >
+                    Import .css File
+                  </button>
+                  <button
+                    className="secondary-btn"
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...settings,
+                        customCssEnabled: false,
+                        customCss: "",
+                      })
+                    }
+                  >
+                    Clear Custom CSS
+                  </button>
+                </div>
+
+                <textarea
+                  className="json-settings-editor"
+                  style={{ height: 300 }}
+                  placeholder="/* Write any CSS to restyle Velox IDE live... */"
+                  value={settings.customCss}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      customCssEnabled: true,
+                      customCss: e.target.value,
+                    })
+                  }
+                  spellCheck={false}
+                />
+
+                <div className="css-cheatsheet">
+                  <strong>Available CSS Variables &amp; Selectors:</strong>
+                  <code>
+                    --bg-root, --bg-panel, --bg-editor, --bg-elevated, --bg-hover, --bg-active, --accent, --border, --border-strong, --text-primary, --text-secondary, --ui-radius | .activity-bar, .sidebar, .editor-tabs, .editor-tab.active, .codemirror-host, .terminal-panel, .status-bar, .welcome-screen
+                  </code>
                 </div>
               </section>
             )}

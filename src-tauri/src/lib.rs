@@ -29,6 +29,7 @@ pub fn run() {
             fs_ops::delete_entry,
             fs_ops::list_workspace_files,
             fs_ops::search_in_workspace,
+            fs_ops::read_image_data_url,
             terminal::pty_spawn,
             terminal::pty_write,
             terminal::pty_resize,

@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  BookOpen,
   GitBranch,
   Settings,
   Terminal,
@@ -21,6 +22,7 @@ interface StatusBarProps {
   onOpenProblems: () => void;
   onOpenGit: () => void;
   onOpenSettings: () => void;
+  onOpenGuides: () => void;
 }
 
 export function StatusBar({
@@ -38,6 +40,7 @@ export function StatusBar({
   onOpenProblems,
   onOpenGit,
   onOpenSettings,
+  onOpenGuides,
 }: StatusBarProps) {
   const folderName = workspacePath
     ? workspacePath.split("/").pop() || workspacePath
@@ -86,6 +89,14 @@ export function StatusBar({
         >
           <Terminal size={12} />
           <span>Terminal</span>
+        </button>
+        <button
+          className="status-item clickable"
+          onClick={onOpenGuides}
+          title="IDE Guides (F1)"
+        >
+          <BookOpen size={12} />
+          <span>Guides</span>
         </button>
         <button
           className="status-item clickable"

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
+  BookOpen,
   FolderOpen,
   GitCompare,
   Search,
@@ -16,6 +17,7 @@ import { CodeEditor } from "./components/CodeEditor";
 import { DiffViewer } from "./components/DiffViewer";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
+import { GuidesView } from "./components/GuidesView";
 import { McpPanel } from "./components/McpPanel";
 import { OutlinePanel } from "./components/OutlinePanel";
 import { QuickOpenModal } from "./components/QuickOpenModal";
@@ -23,7 +25,11 @@ import { SearchPanel } from "./components/SearchPanel";
 import { SettingsView } from "./components/SettingsView";
 import { StatusBar } from "./components/StatusBar";
 import { TerminalPanel } from "./components/TerminalPanel";
-import { applyThemeToDocument } from "./themes";
+import {
+  applyCustomCssToDocument,
+  applyThemeToDocument,
+  WALLPAPER_PRESETS,
+} from "./themes";
 import type {
   BottomPanelMode,
   DocumentSymbolItem,
@@ -101,6 +107,7 @@ export function App() {
 
   const [refreshToken, setRefreshToken] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [wallpaperCssValue, setWallpaperCssValue] = useState<string>("none");
 
   const toastTimerRef = useRef<number | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
@@ -118,17 +125,57 @@ export function App() {
     void loadPersistedSettings().then((loaded) => {
       setSettings(loaded);
       applyThemeToDocument(loaded);
+      applyCustomCssToDocument(loaded);
     });
     void refreshMcpServers();
   }, [refreshMcpServers]);
 
   useEffect(() => {
     applyThemeToDocument(settings);
+    applyCustomCssToDocument(settings);
   }, [settings]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const raw = settings.backgroundImage.trim();
+    if (!raw) {
+      setWallpaperCssValue("none");
+      return;
+    }
+    const preset = WALLPAPER_PRESETS.find((p) => p.id === raw);
+    if (preset) {
+      setWallpaperCssValue(preset.cssBackground);
+      return;
+    }
+    if (
+      raw.startsWith("http://") ||
+      raw.startsWith("https://") ||
+      raw.startsWith("data:")
+    ) {
+      setWallpaperCssValue(`url("${raw}")`);
+      return;
+    }
+    void fsApi
+      .readImageDataUrl(raw)
+      .then((dataUrl) => {
+        if (!cancelled) {
+          setWallpaperCssValue(`url("${dataUrl}")`);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setWallpaperCssValue("none");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.backgroundImage]);
 
   const updateSettings = useCallback((next: VeloxSettings) => {
     setSettings(next);
     applyThemeToDocument(next);
+    applyCustomCssToDocument(next);
     void persistSettings(next);
   }, []);
 
@@ -272,6 +319,26 @@ export function App() {
           kind: "settings",
           title: "Settings",
           path: "velox://settings",
+          content: "",
+          savedContent: "",
+          dirty: false,
+        },
+      ];
+    });
+    setActiveTabId(id);
+  }, []);
+
+  const openGuidesTab = useCallback(() => {
+    const id = "guides:main";
+    setTabs((prev) => {
+      if (prev.some((t) => t.id === id)) return prev;
+      return [
+        ...prev,
+        {
+          id,
+          kind: "guides",
+          title: "IDE Guides",
+          path: "velox://guides",
           content: "",
           savedContent: "",
           dirty: false,
@@ -483,6 +550,11 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "F1") {
+        e.preventDefault();
+        openGuidesTab();
+        return;
+      }
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
 
@@ -552,6 +624,7 @@ export function App() {
     closeTab,
     handleOpenFolder,
     openSettingsTab,
+    openGuidesTab,
     refreshWorkspaceIndex,
     refreshGit,
     notify,
@@ -603,6 +676,8 @@ export function App() {
       ? "Git Diff"
       : activeTab?.kind === "settings"
       ? "Settings"
+      : activeTab?.kind === "guides"
+      ? "Guides"
       : "Plain Text";
 
   const gitChangesCount = gitStatus?.files.length ?? 0;
@@ -622,6 +697,7 @@ export function App() {
       gitChangesCount={gitChangesCount}
       mcpConnectedCount={connectedMcpServers.length}
       settingsActive={activeTab?.kind === "settings"}
+      guidesActive={activeTab?.kind === "guides"}
       onSelectView={handleSelectSidebar}
       onToggleTerminal={() => {
         setBottomPanelMode("terminal");
@@ -629,6 +705,7 @@ export function App() {
       }}
       onOpenFolder={() => void handleOpenFolder()}
       onOpenSettings={openSettingsTab}
+      onOpenGuides={openGuidesTab}
     />
   ) : null;
 
@@ -724,8 +801,28 @@ export function App() {
     </>
   ) : null;
 
+  const hasWallpaper = wallpaperCssValue !== "none";
+
   return (
-    <div className="ide-shell">
+    <div className={`ide-shell ${hasWallpaper ? "has-wallpaper" : ""}`}>
+      {hasWallpaper && (
+        <div
+          className="ide-wallpaper-layer"
+          style={{
+            backgroundImage: wallpaperCssValue,
+            backgroundSize:
+              settings.backgroundImage === "preset:cybergrid"
+                ? "48px 48px, 48px 48px, 100% 100%, 100% 100%"
+                : settings.backgroundSize,
+            backgroundPosition: "center",
+            backgroundRepeat:
+              settings.backgroundImage === "preset:cybergrid"
+                ? "repeat, repeat, no-repeat, no-repeat"
+                : "no-repeat",
+            filter: `blur(${settings.backgroundBlur}px) brightness(${settings.backgroundBrightness})`,
+          }}
+        />
+      )}
       <div className="ide-main">
         {settings.sidebarPosition === "left" && activityBarEl}
         {settings.sidebarPosition === "left" && sidebarEl}
@@ -753,6 +850,8 @@ export function App() {
                       <GitCompare size={13} color="#e5c07b" />
                     ) : tab.kind === "settings" ? (
                       <Settings size={13} color="var(--accent)" />
+                    ) : tab.kind === "guides" ? (
+                      <BookOpen size={13} color="var(--accent)" />
                     ) : (
                       <FileIcon
                         name={tab.title}
@@ -859,6 +958,13 @@ export function App() {
                         <span>Ctrl+,</span>
                       </div>
                     </button>
+                    <button className="welcome-card" onClick={openGuidesTab}>
+                      <BookOpen size={18} />
+                      <div>
+                        <strong>IDE Guides</strong>
+                        <span>F1</span>
+                      </div>
+                    </button>
                   </div>
                 </div>
               ) : activeTab.kind === "settings" ? (
@@ -866,6 +972,28 @@ export function App() {
                   settings={settings}
                   onUpdateSettings={updateSettings}
                   onNotify={notify}
+                />
+              ) : activeTab.kind === "guides" ? (
+                <GuidesView
+                  onOpenSettings={openSettingsTab}
+                  onOpenAi={() => {
+                    setSidebarView("ai");
+                    setSidebarOpen(true);
+                  }}
+                  onOpenMcp={() => {
+                    setSidebarView("mcp");
+                    setSidebarOpen(true);
+                  }}
+                  onOpenTerminal={() => {
+                    setBottomPanelMode("terminal");
+                    setBottomPanelOpen(true);
+                  }}
+                  onOpenGit={() => {
+                    setSidebarView("git");
+                    setSidebarOpen(true);
+                    void refreshGit();
+                  }}
+                  onOpenFolder={() => void handleOpenFolder()}
                 />
               ) : activeTab.kind === "diff" ? (
                 <DiffViewer
@@ -966,6 +1094,7 @@ export function App() {
             void refreshGit();
           }}
           onOpenSettings={openSettingsTab}
+          onOpenGuides={openGuidesTab}
         />
       )}
 

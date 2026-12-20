@@ -294,3 +294,53 @@ pub fn search_in_workspace(
 
     Ok(matches)
 }
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[(triple >> 18) & 0x3F] as char);
+        out.push(TABLE[(triple >> 12) & 0x3F] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(triple >> 6) & 0x3F] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[triple & 0x3F] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+#[tauri::command]
+pub fn read_image_data_url(file_path: String) -> Result<String, String> {
+    let path = Path::new(&file_path);
+    let meta = fs::metadata(path).map_err(|e| format!("Cannot read image: {e}"))?;
+    if meta.len() > 15 * 1024 * 1024 {
+        return Err("Image is larger than 15 MB".to_string());
+    }
+    let bytes = fs::read(path).map_err(|e| format!("Failed to read image: {e}"))?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        _ => "application/octet-stream",
+    };
+    let encoded = encode_base64(&bytes);
+    Ok(format!("data:{mime};base64,{encoded}"))
+}

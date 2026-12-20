@@ -11,6 +11,16 @@ export const DEFAULT_SETTINGS: VeloxSettings = {
   uiFontFamily: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif",
   uiFontSize: 13,
 
+  backgroundImage: "",
+  backgroundSize: "cover",
+  backgroundBlur: 6,
+  backgroundBrightness: 0.75,
+  surfaceOpacity: 0.84,
+  panelBlur: 12,
+
+  customCssEnabled: false,
+  customCss: "",
+
   sidebarPosition: "left",
   showActivityBar: true,
   showStatusBar: true,

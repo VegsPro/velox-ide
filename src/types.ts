@@ -39,7 +39,7 @@ export interface GitDiffResult {
   diff: string;
 }
 
-export type TabKind = "file" | "diff" | "settings";
+export type TabKind = "file" | "diff" | "settings" | "guides";
 
 export interface EditorTab {
   id: string;
@@ -131,6 +131,16 @@ export interface VeloxSettings {
   uiBorderRadius: number;
   uiFontFamily: string;
   uiFontSize: number;
+
+  backgroundImage: string;
+  backgroundSize: "cover" | "contain" | "auto";
+  backgroundBlur: number;
+  backgroundBrightness: number;
+  surfaceOpacity: number;
+  panelBlur: number;
+
+  customCssEnabled: boolean;
+  customCss: string;
 
   sidebarPosition: SidebarPosition;
   showActivityBar: boolean;

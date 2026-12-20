@@ -4,6 +4,18 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-20
+
+### Added
+- **Custom Background Wallpapers & Glassmorphism:**
+  - Rust `read_image_data_url` command (`src-tauri/src/fs_ops.rs`) allowing any local image (`PNG`, `JPG`, `WebP`, `GIF`, `BMP`, `SVG`), external URL, or built-in gradient preset (*Aurora Glow*, *Cyber Grid*, *Nebula Sunset*) to be set as the IDE background wallpaper.
+  - Real-time sliders for **Background Fit** (`cover`/`contain`/`auto`), **Panel Opacity**, **Glass Backdrop Blur**, **Wallpaper Blur**, and **Wallpaper Brightness**, with transparent CodeMirror editor/gutter blending.
+- **Custom CSS Design Engine (`Settings → Custom CSS Design`):**
+  - Live `<style>` injection (`applyCustomCssToDocument`) to completely redesign any part of Velox IDE via CSS variables and selectors.
+  - 4 one-click full-IDE design presets (*Cyberpunk Neon*, *Floating Zen Islands*, *Retro CRT Terminal*, *Frosted Glass*), `.css` file import, and an inline CSS variables/selectors cheat sheet.
+- **Complete IDE Guides Tab (`F1` / Activity Bar / Status Bar / Welcome):**
+  - Dedicated searchable **GuidesView** tab covering all IDE functionality in Russian: Explorer & Quick Open, CodeMirror Editor, Autocomplete/LSP/Outline, AI Agent & Ghost Text, MCP Servers, PTY Terminal, Git & Diff, Themes/Wallpapers/Custom CSS, and a full Keyboard Shortcuts reference, with direct action buttons.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added
