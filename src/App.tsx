@@ -63,6 +63,7 @@ import type {
   VeloxSettings,
 } from "./types";
 import { FileIcon } from "./utils/icons";
+import { getStrings } from "./utils/i18n";
 import {
   buildJavaFileTemplate,
   formatJavaCode,
@@ -1275,6 +1276,8 @@ export function App() {
         : activeTab.path.split("/")
       : null;
 
+  const ui = getStrings(settings.language);
+
   const activityBarEl = settings.showActivityBar ? (
     <ActivityBar
       activeView={sidebarView}
@@ -1285,6 +1288,7 @@ export function App() {
       settingsActive={activeTab?.kind === "settings"}
       guidesActive={activeTab?.kind === "guides"}
       ideaMode={settings.ideMode === "idea"}
+      language={settings.language}
       onSelectView={handleSelectSidebar}
       onToggleTerminal={() => {
         setBottomPanelMode("terminal");
@@ -1322,6 +1326,7 @@ export function App() {
         {sidebarView === "search" && (
           <SearchPanel
             workspacePath={workspacePath}
+            language={settings.language}
             onOpenMatch={(p, line) => void openFileTab(p, line)}
             onNotify={notify}
           />
@@ -1330,6 +1335,7 @@ export function App() {
           <GitPanel
             workspacePath={workspacePath}
             gitStatus={gitStatus}
+            language={settings.language}
             onRefresh={() => void refreshGit()}
             onOpenDiff={(p, staged) => void openDiffTab(p, staged)}
             onNotify={notify}
@@ -1339,6 +1345,7 @@ export function App() {
           <OutlinePanel
             activeFileName={activeTab?.kind === "file" ? activeTab.title : null}
             symbols={activeTab?.kind === "file" ? activeSymbols : []}
+            language={settings.language}
             onJumpToLine={(line) => {
               if (!activeTab || activeTab.kind !== "file") return;
               setTabs((prev) =>
@@ -1354,6 +1361,7 @@ export function App() {
             workspacePath={workspacePath}
             javaInfo={javaInfo}
             running={javaRunning}
+            language={settings.language}
             onRefresh={() => void refreshJavaProject()}
             onRunGoal={(kind, target) => void launchJavaAction("build", kind, target)}
             onRunClass={(fqn, isTest) =>
@@ -1691,14 +1699,12 @@ export function App() {
                   <div className="welcome-screen">
                     <div className="idea-welcome-badge">
                       <Coffee size={15} />
-                      <span>INTELLIJ IDEA JAVA MODE</span>
+                      <span>{ui.ideaWelcomeBadge}</span>
                     </div>
                     <div className="welcome-logo">VELOX IDEA</div>
-                    <p className="welcome-subtitle">
-                      Java JDK · Maven &amp; Gradle · JUnit Runner · Alt+Insert Generator · Eclipse JDT LS
-                    </p>
+                    <p className="welcome-subtitle">{ui.ideaWelcomeSubtitle}</p>
                     <div className="idea-env-strip">
-                      <span>JDK: {javaInfo?.javacVersion || "Not found"}</span>
+                      <span>JDK: {javaInfo?.javacVersion || "—"}</span>
                       <span>·</span>
                       <span>Build: {(javaInfo?.buildSystem || "none").toUpperCase()}</span>
                       <span>·</span>
@@ -1714,7 +1720,7 @@ export function App() {
                       >
                         <Hammer size={18} />
                         <div>
-                          <strong>New Java Project</strong>
+                          <strong>{ui.ideaNewProject}</strong>
                           <span>Maven / Gradle / JDK</span>
                         </div>
                       </button>
@@ -1724,7 +1730,7 @@ export function App() {
                       >
                         <FolderOpen size={18} />
                         <div>
-                          <strong>Open Java Project</strong>
+                          <strong>{ui.ideaOpenProject}</strong>
                           <span>Ctrl+O</span>
                         </div>
                       </button>
@@ -1734,7 +1740,7 @@ export function App() {
                       >
                         <FilePlus2 size={18} />
                         <div>
-                          <strong>New Java Class</strong>
+                          <strong>{ui.ideaNewClass}</strong>
                           <span>Class / Record / Test</span>
                         </div>
                       </button>
@@ -1747,7 +1753,7 @@ export function App() {
                       >
                         <Search size={18} />
                         <div>
-                          <strong>Search Everywhere</strong>
+                          <strong>{ui.ideaSearchEverywhere}</strong>
                           <span>Shift+Shift</span>
                         </div>
                       </button>
@@ -1760,8 +1766,8 @@ export function App() {
                       >
                         <Layers size={18} />
                         <div>
-                          <strong>Maven / Gradle Tool</strong>
-                          <span>Goals &amp; Dependencies</span>
+                          <strong>{ui.ideaMavenTool}</strong>
+                          <span>Maven / Gradle</span>
                         </div>
                       </button>
                       <button
@@ -1770,8 +1776,8 @@ export function App() {
                       >
                         <Wand2 size={18} />
                         <div>
-                          <strong>Switch to Standard IDE</strong>
-                          <span>Classic VS Code Mode</span>
+                          <strong>{ui.ideaSwitchStandard}</strong>
+                          <span>VS Code Mode</span>
                         </div>
                       </button>
                     </div>
@@ -1779,9 +1785,7 @@ export function App() {
                 ) : (
                   <div className="welcome-screen">
                     <div className="welcome-logo">VELOX IDE</div>
-                    <p className="welcome-subtitle">
-                      Fast, customizable AI-native IDE with LSP, Ghost Text, Agents, and MCP
-                    </p>
+                    <p className="welcome-subtitle">{ui.welcomeSubtitle}</p>
                     <div className="welcome-actions">
                     <button
                       className="welcome-card"
@@ -1789,7 +1793,7 @@ export function App() {
                     >
                       <FolderOpen size={18} />
                       <div>
-                        <strong>Open Folder</strong>
+                        <strong>{ui.welcomeOpenFolder}</strong>
                         <span>Ctrl+O</span>
                       </div>
                     </button>
@@ -1802,7 +1806,7 @@ export function App() {
                     >
                       <Sparkles size={18} />
                       <div>
-                        <strong>AI Agent &amp; MCP</strong>
+                        <strong>{ui.welcomeAiAgent}</strong>
                         <span>Ctrl+Shift+A</span>
                       </div>
                     </button>
@@ -1813,13 +1817,13 @@ export function App() {
                           void refreshWorkspaceIndex();
                           setQuickOpenVisible(true);
                         } else {
-                          notify("Open a folder first.");
+                          notify(ui.searchEmpty);
                         }
                       }}
                     >
                       <Search size={18} />
                       <div>
-                        <strong>Quick Open File</strong>
+                        <strong>{ui.welcomeQuickOpen}</strong>
                         <span>Ctrl+P</span>
                       </div>
                     </button>
@@ -1832,21 +1836,21 @@ export function App() {
                     >
                       <Terminal size={18} />
                       <div>
-                        <strong>Integrated Terminal</strong>
+                        <strong>{ui.welcomeTerminal}</strong>
                         <span>Ctrl+`</span>
                       </div>
                     </button>
                     <button className="welcome-card" onClick={openSettingsTab}>
                       <Settings size={18} />
                       <div>
-                        <strong>Customize IDE</strong>
+                        <strong>{ui.welcomeCustomize}</strong>
                         <span>Ctrl+,</span>
                       </div>
                     </button>
                     <button className="welcome-card" onClick={openGuidesTab}>
                       <BookOpen size={18} />
                       <div>
-                        <strong>IDE Guides</strong>
+                        <strong>{ui.welcomeGuides}</strong>
                         <span>F1</span>
                       </div>
                     </button>
@@ -1892,6 +1896,7 @@ export function App() {
                   filePath={activeTab.path}
                   staged={Boolean(activeTab.diffStaged)}
                   diff={activeTab.content}
+                  language={settings.language}
                 />
               ) : (
                 <CodeEditor
@@ -1972,6 +1977,7 @@ export function App() {
       {settings.showStatusBar && (
         <StatusBar
           ideMode={settings.ideMode}
+          language={settings.language}
           workspacePath={workspacePath}
           branch={gitStatus?.branch ?? ""}
           isGitRepo={Boolean(gitStatus?.isRepo)}
@@ -1987,6 +1993,12 @@ export function App() {
             updateInfo?.updateAvailable ? updateInfo.latestVersion : null
           }
           onToggleMode={() => toggleIdeMode()}
+          onToggleLanguage={() =>
+            updateSettings({
+              ...settings,
+              language: settings.language === "ru" ? "en" : "ru",
+            })
+          }
           onInstallOrCheckUpdate={() => {
             if (updateInfo?.updateAvailable) {
               setDismissedUpdateBanner(false);

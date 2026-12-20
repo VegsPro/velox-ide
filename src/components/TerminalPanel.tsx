@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { ptyApi } from "../api/tauri";
 import { getTerminalTheme } from "../themes";
+import { getStrings } from "../utils/i18n";
 import type {
   BottomPanelMode,
   JavaRunLogLine,
@@ -228,6 +229,7 @@ export function TerminalPanel({
   onHidePanel,
   onOpenProblem,
 }: TerminalPanelProps) {
+  const s = getStrings(settings.language);
   const errCount = problems.filter((p) => p.severity === "error").length;
   const warnCount = problems.filter((p) => p.severity === "warning").length;
   const termBg = getTerminalTheme(settings).background ?? "var(--bg-root)";
@@ -247,7 +249,7 @@ export function TerminalPanel({
             onClick={() => onChangeMode("problems")}
           >
             <AlertCircle size={12} />
-            <span>Problems</span>
+            <span>{s.problemsTab}</span>
             {(errCount > 0 || warnCount > 0) && (
               <span className="count-pill">{problems.length}</span>
             )}
@@ -259,7 +261,7 @@ export function TerminalPanel({
               onClick={() => onChangeMode("run")}
             >
               <Play size={12} color={javaRunning ? "var(--green)" : undefined} />
-              <span>Run</span>
+              <span>{s.runTab}</span>
               {runLogs.length > 0 && (
                 <span className="count-pill">{runLogs.length}</span>
               )}
@@ -272,7 +274,7 @@ export function TerminalPanel({
               onClick={() => onChangeMode("build")}
             >
               <Hammer size={12} />
-              <span>Build</span>
+              <span>{s.buildTab}</span>
               {buildLogs.length > 0 && (
                 <span className="count-pill">{buildLogs.length}</span>
               )}
@@ -315,7 +317,7 @@ export function TerminalPanel({
           {(mode === "run" || mode === "build") && javaRunning && (
             <button
               className="icon-btn"
-              title="Stop Java Process"
+              title={s.stopProcess}
               onClick={onStopJavaRun}
             >
               <Square size={13} color="var(--red)" fill="currentColor" />
@@ -324,18 +326,18 @@ export function TerminalPanel({
           {(mode === "run" || mode === "build") && (
             <button
               className="icon-btn"
-              title="Clear Console"
+              title={s.clearConsole}
               onClick={() => onClearJavaLogs(mode)}
             >
               <Trash2 size={13} />
             </button>
           )}
-          <button className="icon-btn" title="New Terminal" onClick={onAddTab}>
+          <button className="icon-btn" title={s.newTerminal} onClick={onAddTab}>
             <Plus size={14} />
           </button>
           <button
             className="icon-btn"
-            title="Hide Bottom Panel (Ctrl+`)"
+            title={s.hidePanel}
             onClick={onHidePanel}
           >
             <X size={14} />
@@ -366,9 +368,7 @@ export function TerminalPanel({
       {mode === "problems" && (
         <div className="problems-body">
           {problems.length === 0 ? (
-            <div className="problems-empty">
-              No problems detected by active language servers.
-            </div>
+            <div className="problems-empty">{s.noProblems}</div>
           ) : (
             problems.map((p, idx) => (
               <button
@@ -395,9 +395,7 @@ export function TerminalPanel({
         <div className="java-console-body">
           {(mode === "run" ? runLogs : buildLogs).length === 0 ? (
             <div className="problems-empty">
-              {mode === "run"
-                ? "Press Run (Shift+F10) to execute your Java application or tests."
-                : "Press Build (Ctrl+F9) to compile with javac, Maven, or Gradle."}
+              {mode === "run" ? s.runEmpty : s.buildEmpty}
             </div>
           ) : (
             (mode === "run" ? runLogs : buildLogs).map((entry, idx) => {

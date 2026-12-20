@@ -11,7 +11,8 @@ import {
   Sparkles,
   Terminal,
 } from "lucide-react";
-import type { SidebarView } from "../types";
+import type { SidebarView, UiLanguage } from "../types";
+import { getStrings } from "../utils/i18n";
 
 interface ActivityBarProps {
   activeView: SidebarView;
@@ -22,6 +23,7 @@ interface ActivityBarProps {
   settingsActive: boolean;
   guidesActive: boolean;
   ideaMode: boolean;
+  language: UiLanguage;
   onSelectView: (view: SidebarView) => void;
   onToggleTerminal: () => void;
   onOpenFolder: () => void;
@@ -38,19 +40,21 @@ export function ActivityBar({
   settingsActive,
   guidesActive,
   ideaMode,
+  language,
   onSelectView,
   onToggleTerminal,
   onOpenFolder,
   onOpenSettings,
   onOpenGuides,
 }: ActivityBarProps) {
+  const s = getStrings(language);
   return (
     <aside className="activity-bar" aria-label="Activity Bar">
       <div className="activity-group">
         <button
           className={`activity-btn ${sidebarOpen && activeView === "explorer" ? "active" : ""}`}
           onClick={() => onSelectView("explorer")}
-          title="Explorer (Ctrl+Shift+E)"
+          title={s.explorerTooltip}
         >
           <Files size={20} strokeWidth={1.75} />
         </button>
@@ -58,7 +62,7 @@ export function ActivityBar({
         <button
           className={`activity-btn ${sidebarOpen && activeView === "search" ? "active" : ""}`}
           onClick={() => onSelectView("search")}
-          title="Search in Files (Ctrl+Shift+F)"
+          title={s.searchTooltip}
         >
           <Search size={20} strokeWidth={1.75} />
         </button>
@@ -66,7 +70,7 @@ export function ActivityBar({
         <button
           className={`activity-btn ${sidebarOpen && activeView === "git" ? "active" : ""}`}
           onClick={() => onSelectView("git")}
-          title="Source Control (Ctrl+Shift+G)"
+          title={s.gitTooltip}
         >
           <GitBranch size={20} strokeWidth={1.75} />
           {gitChangesCount > 0 && (
@@ -79,7 +83,7 @@ export function ActivityBar({
         <button
           className={`activity-btn ${sidebarOpen && activeView === "outline" ? "active" : ""}`}
           onClick={() => onSelectView("outline")}
-          title={ideaMode ? "Structure (Alt+7)" : "Outline / Symbols (Ctrl+Shift+O)"}
+          title={ideaMode ? "Структура (Alt+7)" : s.outlineTooltip}
         >
           <Braces size={20} strokeWidth={1.75} />
         </button>
@@ -88,7 +92,7 @@ export function ActivityBar({
           <button
             className={`activity-btn ${sidebarOpen && activeView === "maven" ? "active" : ""}`}
             onClick={() => onSelectView("maven")}
-            title="Maven / Gradle / JDK Tool Window"
+            title={s.mavenTooltip}
           >
             <Package size={20} strokeWidth={1.75} />
           </button>
@@ -97,7 +101,7 @@ export function ActivityBar({
         <button
           className={`activity-btn ${sidebarOpen && activeView === "ai" ? "active" : ""}`}
           onClick={() => onSelectView("ai")}
-          title="AI Agent (Ctrl+Shift+A)"
+          title={s.aiTooltip}
         >
           <Sparkles size={20} strokeWidth={1.75} />
         </button>
@@ -105,7 +109,7 @@ export function ActivityBar({
         <button
           className={`activity-btn ${sidebarOpen && activeView === "mcp" ? "active" : ""}`}
           onClick={() => onSelectView("mcp")}
-          title="MCP Servers (Ctrl+Shift+M)"
+          title={s.mcpTooltip}
         >
           <Plug size={20} strokeWidth={1.75} />
           {mcpConnectedCount > 0 && (
@@ -118,7 +122,7 @@ export function ActivityBar({
         <button
           className={`activity-btn ${terminalOpen ? "active" : ""}`}
           onClick={onToggleTerminal}
-          title="Toggle Bottom Panel (Ctrl+`)"
+          title={s.terminalTooltip}
         >
           <Terminal size={20} strokeWidth={1.75} />
         </button>
@@ -126,7 +130,7 @@ export function ActivityBar({
         <button
           className="activity-btn"
           onClick={onOpenFolder}
-          title="Open Folder (Ctrl+O)"
+          title={s.openFolderTooltip}
         >
           <FolderOpen size={20} strokeWidth={1.75} />
         </button>
@@ -134,7 +138,7 @@ export function ActivityBar({
         <button
           className={`activity-btn ${guidesActive ? "active" : ""}`}
           onClick={onOpenGuides}
-          title="IDE Guides & Documentation (F1)"
+          title={s.guidesTooltip}
         >
           <BookOpen size={20} strokeWidth={1.75} />
         </button>
@@ -142,7 +146,7 @@ export function ActivityBar({
         <button
           className={`activity-btn ${settingsActive ? "active" : ""}`}
           onClick={onOpenSettings}
-          title="Settings & Customization (Ctrl+,)"
+          title={s.settingsTooltip}
         >
           <Settings size={20} strokeWidth={1.75} />
         </button>

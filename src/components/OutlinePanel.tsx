@@ -1,32 +1,36 @@
 import { Braces, Code2 } from "lucide-react";
-import type { DocumentSymbolItem } from "../types";
+import type { DocumentSymbolItem, UiLanguage } from "../types";
+import { getStrings } from "../utils/i18n";
 
 interface OutlinePanelProps {
   activeFileName: string | null;
   symbols: DocumentSymbolItem[];
+  language: UiLanguage;
   onJumpToLine: (line: number) => void;
 }
 
 export function OutlinePanel({
   activeFileName,
   symbols,
+  language,
   onJumpToLine,
 }: OutlinePanelProps) {
+  const s = getStrings(language);
   return (
     <div className="sidebar-pane">
       <div className="sidebar-header">
         <span className="sidebar-title">
-          OUTLINE {activeFileName ? `· ${activeFileName}` : ""}
+          {s.outlineTitle} {activeFileName ? `· ${activeFileName}` : ""}
         </span>
       </div>
 
       {!activeFileName ? (
         <div className="empty-sidebar">
-          <p>Open a source file to inspect functions, classes, structs, and headings.</p>
+          <p>{s.outlineOpenFile}</p>
         </div>
       ) : symbols.length === 0 ? (
         <div className="empty-sidebar">
-          <p>No AST symbols found in this file.</p>
+          <p>{s.outlineNoSymbols}</p>
         </div>
       ) : (
         <div className="outline-scroll">

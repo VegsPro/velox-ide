@@ -32,10 +32,12 @@ import type {
   TerminalThemeId,
   ThemeId,
   UiDensity,
+  UiLanguage,
   UpdateCheckResult,
   UpdaterProgressEvent,
   VeloxSettings,
 } from "../types";
+import { getStrings } from "../utils/i18n";
 import { resetLspCache } from "../utils/lspClient";
 import { DEFAULT_SETTINGS, mergeSettings } from "../utils/settingsStore";
 
@@ -205,28 +207,29 @@ export function SettingsView({
     return keywords.some((k) => k.toLowerCase().includes(q));
   };
 
+  const s = getStrings(settings.language);
   const categories: Array<{
     id: SettingsCategory;
     label: string;
     icon: React.ReactNode;
   }> = [
-    { id: "appearance", label: "Themes & Wallpaper", icon: <Palette size={15} /> },
-    { id: "css", label: "Custom CSS Design", icon: <Paintbrush size={15} /> },
-    { id: "editor", label: "Editor & Fonts", icon: <Type size={15} /> },
-    { id: "icons", label: "Icons & Explorer", icon: <FolderTree size={15} /> },
-    { id: "layout", label: "Interface Layout", icon: <Layout size={15} /> },
-    { id: "terminal", label: "Terminal", icon: <Terminal size={15} /> },
-    { id: "ai", label: "AI & Autocomplete", icon: <Sparkles size={15} /> },
-    { id: "lsp", label: "LSP & Intelligence", icon: <Cpu size={15} /> },
-    { id: "updates", label: "GitHub Updates", icon: <Download size={15} /> },
-    { id: "json", label: "settings.json", icon: <FileJson size={15} /> },
+    { id: "appearance", label: s.catAppearance, icon: <Palette size={15} /> },
+    { id: "css", label: s.catCss, icon: <Paintbrush size={15} /> },
+    { id: "editor", label: s.catEditor, icon: <Type size={15} /> },
+    { id: "icons", label: s.catIcons, icon: <FolderTree size={15} /> },
+    { id: "layout", label: s.catLayout, icon: <Layout size={15} /> },
+    { id: "terminal", label: s.catTerminal, icon: <Terminal size={15} /> },
+    { id: "ai", label: s.catAi, icon: <Sparkles size={15} /> },
+    { id: "lsp", label: s.catLsp, icon: <Cpu size={15} /> },
+    { id: "updates", label: s.catUpdates, icon: <Download size={15} /> },
+    { id: "json", label: s.catJson, icon: <FileJson size={15} /> },
   ];
 
   return (
     <div className="settings-page">
       <div className="settings-topbar">
         <div className="settings-title-block">
-          <h2>Settings &amp; Customization</h2>
+          <h2>{s.settingsTitle}</h2>
           <span className="settings-path-hint">{settingsPath}</span>
         </div>
 
@@ -235,14 +238,14 @@ export function SettingsView({
             <Search size={14} />
             <input
               type="text"
-              placeholder="Filter settings..."
+              placeholder={s.filterSettings}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
           </div>
           <button className="secondary-btn" onClick={resetAll}>
             <RotateCcw size={13} />
-            <span>Reset Defaults</span>
+            <span>{s.resetDefaults}</span>
           </button>
         </div>
       </div>
@@ -950,6 +953,10 @@ export function SettingsView({
           {(q || category === "layout") &&
             matchesFilter(
               "layout",
+              "language",
+              "russian",
+              "русский",
+              "язык",
               "mode",
               "idea",
               "java",
@@ -962,7 +969,24 @@ export function SettingsView({
               "font"
             ) && (
               <section className="settings-section">
-                <h3>Interface Mode, Layout &amp; UI Font</h3>
+                <h3>{s.catLayout}</h3>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">{s.uiLanguageLabel}</div>
+                    <div className="setting-desc">{s.uiLanguageDesc}</div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.language}
+                    onChange={(e) =>
+                      patch("language", e.target.value as UiLanguage)
+                    }
+                  >
+                    <option value="ru">Русский (RU)</option>
+                    <option value="en">English (EN)</option>
+                  </select>
+                </div>
 
                 <div className="setting-row">
                   <div>

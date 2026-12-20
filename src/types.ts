@@ -55,6 +55,7 @@ export interface EditorTab {
 }
 
 export type IdeMode = "standard" | "idea";
+export type UiLanguage = "ru" | "en";
 
 export type SidebarView =
   | "explorer"
@@ -173,6 +174,7 @@ export interface McpServerSnapshot {
 
 export interface VeloxSettings {
   ideMode: IdeMode;
+  language: UiLanguage;
   javaHome: string;
 
   theme: ThemeId;

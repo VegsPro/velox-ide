@@ -1,19 +1,23 @@
 import { useState } from "react";
 import { CaseSensitive, Search } from "lucide-react";
 import { fsApi } from "../api/tauri";
-import type { SearchMatch } from "../types";
+import type { SearchMatch, UiLanguage } from "../types";
+import { getStrings } from "../utils/i18n";
 
 interface SearchPanelProps {
   workspacePath: string | null;
+  language: UiLanguage;
   onOpenMatch: (path: string, lineNumber: number) => void;
   onNotify: (msg: string) => void;
 }
 
 export function SearchPanel({
   workspacePath,
+  language,
   onOpenMatch,
   onNotify,
 }: SearchPanelProps) {
+  const s = getStrings(language);
   const [query, setQuery] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [results, setResults] = useState<SearchMatch[]>([]);
@@ -54,12 +58,12 @@ export function SearchPanel({
   return (
     <div className="sidebar-pane">
       <div className="sidebar-header">
-        <span className="sidebar-title">SEARCH</span>
+        <span className="sidebar-title">{s.searchTitle}</span>
       </div>
 
       {!workspacePath ? (
         <div className="empty-sidebar">
-          <p>Open a folder first to search across project files.</p>
+          <p>{s.searchEmpty}</p>
         </div>
       ) : (
         <div className="search-pane-body">
@@ -69,7 +73,7 @@ export function SearchPanel({
               <input
                 type="text"
                 className="text-input"
-                placeholder="Search in project..."
+                placeholder={s.searchPlaceholder}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -77,13 +81,13 @@ export function SearchPanel({
                 type="button"
                 className={`toggle-chip ${caseSensitive ? "active" : ""}`}
                 onClick={() => setCaseSensitive((v) => !v)}
-                title="Match Case"
+                title={s.matchCase}
               >
                 <CaseSensitive size={14} />
               </button>
             </div>
             <button type="submit" className="secondary-btn" disabled={searching}>
-              {searching ? "Searching..." : "Find"}
+              {searching ? s.searching : s.find}
             </button>
           </form>
 

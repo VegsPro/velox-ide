@@ -21,6 +21,7 @@ import type {
   McpServerSnapshot,
   VeloxSettings,
 } from "../types";
+import { getStrings } from "../utils/i18n";
 
 interface AiPanelProps {
   workspacePath: string | null;
@@ -535,8 +536,9 @@ export function AiPanel({
     setRunning(false);
   };
 
+  const s = getStrings(settings.language);
   const totalMcpTools = connectedMcpServers.reduce(
-    (sum, s) => sum + s.tools.length,
+    (sum, srv) => sum + srv.tools.length,
     0
   );
 
@@ -544,19 +546,19 @@ export function AiPanel({
     <div className="sidebar-pane ai-panel">
       <div className="sidebar-header">
         <span className="sidebar-title">
-          <Sparkles size={12} /> AI AGENT
+          <Sparkles size={12} /> {s.aiTitle}
         </span>
         <div className="sidebar-actions">
           <button
             className="icon-btn"
-            title="Clear Chat"
+            title={s.aiClearChat}
             onClick={() => setMessages([])}
           >
             <Trash2 size={13} />
           </button>
           <button
             className="icon-btn"
-            title="AI & MCP Settings"
+            title={s.aiSettings}
             onClick={onOpenSettings}
           >
             <Settings size={13} />
@@ -570,17 +572,17 @@ export function AiPanel({
             className={`ai-mode-btn ${mode === "agent" ? "active" : ""}`}
             onClick={() => setMode("agent")}
           >
-            Agent
+            {s.aiAgentMode}
           </button>
           <button
             className={`ai-mode-btn ${mode === "ask" ? "active" : ""}`}
             onClick={() => setMode("ask")}
           >
-            Ask
+            {s.aiAskMode}
           </button>
         </div>
         <span className="ai-model-pill" title={settings.aiBaseUrl}>
-          {settings.aiModel || "No model"} · MCP: {totalMcpTools}
+          {settings.aiModel || s.aiNoModel} · MCP: {totalMcpTools}
         </span>
       </div>
 
@@ -588,13 +590,11 @@ export function AiPanel({
         {messages.length === 0 ? (
           <div className="ai-empty">
             <Bot size={26} color="var(--accent)" />
-            <strong>Velox AI Agent</strong>
-            <p>
-              Ask questions, generate or edit code across your project, run commands, and call connected MCP tools.
-            </p>
+            <strong>Velox {s.aiTitle}</strong>
+            <p>{s.aiEmptyDesc}</p>
             {settings.aiProvider !== "ollama" && !settings.aiApiKey.trim() && (
               <button className="primary-btn" onClick={onOpenSettings}>
-                Configure AI Provider &amp; Key
+                {s.aiConfigureBtn}
               </button>
             )}
           </div>
@@ -612,7 +612,7 @@ export function AiPanel({
               ) : (
                 <div className="ai-msg-bubble">
                   <div className="ai-msg-role">
-                    {m.role === "user" ? "You" : "Velox AI"}
+                    {m.role === "user" ? s.aiYou : "Velox AI"}
                   </div>
                   <div className="ai-msg-text">{m.content || "..."}</div>
                 </div>
@@ -625,7 +625,7 @@ export function AiPanel({
           <div className="ai-approval-card">
             <div className="ai-approval-title">
               <Terminal size={13} />
-              <span>Run shell command?</span>
+              <span>{s.aiRunCommandQ}</span>
             </div>
             <code className="ai-approval-cmd">{approval.command}</code>
             <div className="ai-approval-actions">
@@ -634,14 +634,14 @@ export function AiPanel({
                 onClick={() => approval.resolve(true)}
               >
                 <Check size={13} />
-                <span>Allow</span>
+                <span>{s.aiAllow}</span>
               </button>
               <button
                 className="secondary-btn"
                 onClick={() => approval.resolve(false)}
               >
                 <X size={13} />
-                <span>Deny</span>
+                <span>{s.aiDeny}</span>
               </button>
             </div>
           </div>
@@ -677,14 +677,14 @@ export function AiPanel({
             onClick={attachActiveFile}
           >
             <FileCode2 size={12} />
-            <span>+ File</span>
+            <span>{s.aiAddFile}</span>
           </button>
           <button
             type="button"
             className="secondary-btn mini"
             onClick={attachProblems}
           >
-            <span>+ Problems ({problems.length})</span>
+            <span>{s.aiAddProblems} ({problems.length})</span>
           </button>
         </div>
 
@@ -693,9 +693,7 @@ export function AiPanel({
             className="ai-textarea"
             rows={3}
             placeholder={
-              mode === "agent"
-                ? "Ask Velox Agent to build, edit, or debug..."
-                : "Ask a question..."
+              mode === "agent" ? s.aiPlaceholderAgent : s.aiPlaceholderAsk
             }
             value={input}
             onChange={(e) => setInput(e.target.value)}

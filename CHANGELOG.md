@@ -4,6 +4,13 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.3] - 2026-12-20
+
+### Added
+- **Full Russian Language Support (`RU` / `EN` i18n, `src/utils/i18n.ts`):**
+  - Added complete Russian localization across Activity Bar, Status Bar, Welcome Screens (both Standard and IDEA Java modes), Explorer, Search, Source Control (Git), Outline, AI Agent, MCP Servers, Maven/Gradle Tool Window, Bottom Console Tabs (`Проблемы`, `Запуск`, `Сборка`, `Терминал`), Quick Open, Diff Viewer, and Settings categories.
+  - Russian (`ru`) is enabled by default with a one-click **`RU / EN`** switcher directly in the Status Bar and in **Settings → Язык, режим и панели**.
+
 ## [0.4.2] - 2026-12-20
 
 ### Added

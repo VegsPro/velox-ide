@@ -21,6 +21,7 @@ import type {
   JavaRunConfig,
   VeloxSettings,
 } from "../types";
+import { getStrings } from "../utils/i18n";
 
 interface IdeaToolbarProps {
   workspacePath: string | null;
@@ -79,9 +80,10 @@ export function IdeaToolbar({
   onOpenSettings,
   onSwitchMode,
 }: IdeaToolbarProps) {
+  const s = getStrings(settings.language);
   const projLabel =
     javaInfo?.projectName ||
-    (workspacePath ? workspacePath.split("/").pop() || workspacePath : "No Project");
+    (workspacePath ? workspacePath.split("/").pop() || workspacePath : s.noWorkspace);
   const buildBadge =
     javaInfo?.buildSystem && javaInfo.buildSystem !== "none"
       ? javaInfo.buildSystem.toUpperCase()
@@ -101,32 +103,32 @@ export function IdeaToolbar({
             className={`mode-switch-btn ${settings.ideMode === "standard" ? "active" : ""}`}
             onClick={() => onSwitchMode("standard")}
           >
-            Standard
+            {s.modeStandard}
           </button>
           <button
             className={`mode-switch-btn ${settings.ideMode === "idea" ? "active" : ""}`}
             onClick={() => onSwitchMode("idea")}
           >
-            IDEA Java
+            {s.modeIdea}
           </button>
         </div>
 
         <button
           className="idea-icon-btn"
           onClick={onOpenNewProject}
-          title="New Java Project (JDK / Maven / Gradle)"
+          title={s.newProject}
         >
           <FolderPlus size={14} />
-          <span>New Project</span>
+          <span>{s.newProject}</span>
         </button>
 
         <button
           className="idea-icon-btn"
           onClick={onOpenNewJavaClass}
-          title="New Java Class / Interface / Record / Test"
+          title={s.newClass}
         >
           <FilePlus2 size={14} />
-          <span>New Class</span>
+          <span>{s.newClass}</span>
         </button>
 
         {isGitRepo && (
@@ -145,10 +147,10 @@ export function IdeaToolbar({
         <button
           className="idea-search-pill"
           onClick={onOpenSearchEverywhere}
-          title="Search Everywhere (Double Shift or Ctrl+Shift+P)"
+          title={s.searchEverywherePlaceholder}
         >
           <Search size={13} />
-          <span>Search Everywhere — Classes, Files, Actions...</span>
+          <span>{s.searchEverywherePlaceholder}</span>
           <kbd>Shift+Shift</kbd>
         </button>
       </div>
@@ -159,32 +161,32 @@ export function IdeaToolbar({
             <button
               className="idea-icon-btn"
               onClick={onOpenGenerate}
-              title="Generate Constructor / Getters / toString / equals (Alt+Insert)"
+              title="Alt+Insert"
             >
               <Wand2 size={13} />
-              <span>Generate</span>
+              <span>{s.generate}</span>
             </button>
             <button
               className="idea-icon-btn"
               onClick={onOrganizeImports}
-              title="Auto-Import & Optimize Imports (Ctrl+Alt+O)"
+              title="Ctrl+Alt+O"
             >
               <Layers size={13} />
-              <span>Imports</span>
+              <span>{s.imports}</span>
             </button>
             <button
               className="idea-icon-btn"
               onClick={onFormatJava}
-              title="Reformat Code (Ctrl+Alt+L)"
+              title="Ctrl+Alt+L"
             >
               <Braces size={13} />
             </button>
             <button
               className="idea-icon-btn"
               onClick={onOpenRename}
-              title="Rename Symbol in File (Shift+F6)"
+              title="Shift+F6"
             >
-              <span>Rename</span>
+              <span>{s.renameAction}</span>
             </button>
           </div>
         )}

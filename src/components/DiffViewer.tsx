@@ -1,10 +1,15 @@
+import type { UiLanguage } from "../types";
+import { getStrings } from "../utils/i18n";
+
 interface DiffViewerProps {
   filePath: string;
   staged: boolean;
   diff: string;
+  language: UiLanguage;
 }
 
-export function DiffViewer({ filePath, staged, diff }: DiffViewerProps) {
+export function DiffViewer({ filePath, staged, diff, language }: DiffViewerProps) {
+  const s = getStrings(language);
   const lines = diff ? diff.split("\n") : [];
 
   return (
@@ -12,12 +17,12 @@ export function DiffViewer({ filePath, staged, diff }: DiffViewerProps) {
       <div className="diff-toolbar">
         <span className="diff-path">{filePath}</span>
         <span className={`diff-badge ${staged ? "staged" : "unstaged"}`}>
-          {staged ? "Staged (Index)" : "Working Tree"}
+          {staged ? s.diffStaged : s.diffWorking}
         </span>
       </div>
 
       {lines.length === 0 ? (
-        <div className="diff-empty">No textual differences to display.</div>
+        <div className="diff-empty">{s.diffEmpty}</div>
       ) : (
         <div className="diff-lines">
           {lines.map((line, index) => {

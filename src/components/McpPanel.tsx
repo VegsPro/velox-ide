@@ -14,6 +14,7 @@ import type {
   McpServerSnapshot,
   VeloxSettings,
 } from "../types";
+import { getStrings } from "../utils/i18n";
 
 interface McpPanelProps {
   settings: VeloxSettings;
@@ -134,21 +135,22 @@ export function McpPanel({
     }
   };
 
+  const s = getStrings(settings.language);
   return (
     <div className="sidebar-pane">
       <div className="sidebar-header">
-        <span className="sidebar-title">MCP SERVERS</span>
+        <span className="sidebar-title">{s.mcpTitle}</span>
         <div className="sidebar-actions">
           <button
             className="icon-btn"
-            title="Add MCP Server"
+            title={s.mcpAddServer}
             onClick={() => setAdding((v) => !v)}
           >
             <Plus size={14} />
           </button>
           <button
             className="icon-btn"
-            title="Refresh MCP Status"
+            title={s.refresh}
             onClick={() => void onRefreshServers()}
           >
             <RefreshCw size={14} />
@@ -203,14 +205,14 @@ export function McpPanel({
 
           <div className="mcp-form-actions">
             <button type="submit" className="primary-btn">
-              Add Server
+              {s.mcpAddSubmit}
             </button>
             <button
               type="button"
               className="secondary-btn"
               onClick={() => setAdding(false)}
             >
-              Cancel
+              {s.mcpCancel}
             </button>
           </div>
         </form>
@@ -219,11 +221,9 @@ export function McpPanel({
       <div className="mcp-scroll">
         {settings.mcpServers.length === 0 ? (
           <div className="empty-sidebar">
-            <p>
-              Connect Model Context Protocol (MCP) servers to give the AI Agent external tools and resources.
-            </p>
+            <p>{s.mcpEmptyDesc}</p>
             <button className="primary-btn" onClick={() => setAdding(true)}>
-              Add MCP Server
+              {s.mcpAddServer}
             </button>
           </div>
         ) : (
@@ -246,7 +246,7 @@ export function McpPanel({
                     {isConnected ? (
                       <button
                         className="icon-mini-btn"
-                        title="Disconnect"
+                        title={s.mcpDisconnect}
                         disabled={isBusy}
                         onClick={() => void handleDisconnect(srv.id)}
                       >
@@ -255,7 +255,7 @@ export function McpPanel({
                     ) : (
                       <button
                         className="icon-mini-btn"
-                        title="Connect"
+                        title={s.mcpConnect}
                         disabled={isBusy}
                         onClick={() => void handleConnect(srv)}
                       >
@@ -264,7 +264,7 @@ export function McpPanel({
                     )}
                     <button
                       className="icon-mini-btn"
-                      title="Delete Server"
+                      title={s.mcpDelete}
                       onClick={() => void handleDelete(srv.id)}
                     >
                       <Trash2 size={13} />
@@ -282,7 +282,7 @@ export function McpPanel({
                   <div className="mcp-capabilities">
                     <div className="mcp-cap-label">
                       <Wrench size={11} />
-                      <span>Tools ({live.tools.length})</span>
+                      <span>{s.mcpTools} ({live.tools.length})</span>
                     </div>
                     <div className="mcp-tool-chips">
                       {live.tools.map((t) => (
@@ -300,7 +300,7 @@ export function McpPanel({
                       <>
                         <div className="mcp-cap-label">
                           <FileText size={11} />
-                          <span>Resources ({live.resources.length})</span>
+                          <span>{s.mcpResources} ({live.resources.length})</span>
                         </div>
                         {live.resources.map((r) => (
                           <button

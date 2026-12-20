@@ -9,10 +9,12 @@ import {
   Settings,
   Terminal,
 } from "lucide-react";
-import type { IdeMode } from "../types";
+import type { IdeMode, UiLanguage } from "../types";
+import { getStrings } from "../utils/i18n";
 
 interface StatusBarProps {
   ideMode: IdeMode;
+  language: UiLanguage;
   workspacePath: string | null;
   branch: string;
   isGitRepo: boolean;
@@ -26,6 +28,7 @@ interface StatusBarProps {
   currentVersion: string;
   updateAvailableVersion: string | null;
   onToggleMode: () => void;
+  onToggleLanguage: () => void;
   onInstallOrCheckUpdate: () => void;
   onToggleTerminal: () => void;
   onOpenProblems: () => void;
@@ -36,6 +39,7 @@ interface StatusBarProps {
 
 export function StatusBar({
   ideMode,
+  language,
   workspacePath,
   branch,
   isGitRepo,
@@ -49,6 +53,7 @@ export function StatusBar({
   currentVersion,
   updateAvailableVersion,
   onToggleMode,
+  onToggleLanguage,
   onInstallOrCheckUpdate,
   onToggleTerminal,
   onOpenProblems,
@@ -56,9 +61,10 @@ export function StatusBar({
   onOpenSettings,
   onOpenGuides,
 }: StatusBarProps) {
+  const s = getStrings(language);
   const folderName = workspacePath
     ? workspacePath.split("/").pop() || workspacePath
-    : "No Workspace";
+    : s.noWorkspace;
 
   return (
     <footer className="status-bar">
@@ -72,12 +78,12 @@ export function StatusBar({
           {ideMode === "idea" ? (
             <>
               <Coffee size={11} />
-              <span>IDEA Java</span>
+              <span>{s.modeIdea}</span>
             </>
           ) : (
             <>
               <Layers size={11} />
-              <span>Standard</span>
+              <span>{s.modeStandard}</span>
             </>
           )}
         </button>
@@ -116,39 +122,46 @@ export function StatusBar({
         <button
           className="status-item clickable"
           onClick={onToggleTerminal}
-          title="Toggle Terminal (Ctrl+`)"
+          title={s.terminalTooltip}
         >
           <Terminal size={12} />
-          <span>Terminal</span>
+          <span>{s.terminalBtn}</span>
         </button>
         <button
           className="status-item clickable"
           onClick={onOpenGuides}
-          title="IDE Guides (F1)"
+          title={s.guidesTooltip}
         >
           <BookOpen size={12} />
-          <span>Guides</span>
+          <span>{s.guidesBtn}</span>
+        </button>
+        <button
+          className="status-item clickable"
+          onClick={onToggleLanguage}
+          title={s.languageSwitchTooltip}
+        >
+          <span>{s.langCode}</span>
         </button>
         <button
           className={`status-item clickable ${updateAvailableVersion ? "status-update-pill" : ""}`}
           onClick={onInstallOrCheckUpdate}
           title={
             updateAvailableVersion
-              ? `Доступно обновление v${updateAvailableVersion} — нажмите для проверки/установки`
-              : `Velox IDE v${currentVersion} — проверить обновления на GitHub`
+              ? `${s.updateBtn} v${updateAvailableVersion}`
+              : `Velox IDE v${currentVersion}`
           }
         >
           <Download size={12} />
           <span>
             {updateAvailableVersion
-              ? `Update v${updateAvailableVersion}`
+              ? `${s.updateBtn} v${updateAvailableVersion}`
               : `v${currentVersion}`}
           </span>
         </button>
         <button
           className="status-item clickable"
           onClick={onOpenSettings}
-          title="Settings (Ctrl+,)"
+          title={s.settingsTooltip}
         >
           <Settings size={12} />
         </button>

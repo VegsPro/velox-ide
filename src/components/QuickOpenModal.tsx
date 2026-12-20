@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import type { QuickFileItem, VeloxSettings } from "../types";
+import { getStrings } from "../utils/i18n";
 import { FileIcon } from "../utils/icons";
 
 interface QuickOpenModalProps {
@@ -43,6 +44,7 @@ export function QuickOpenModal({
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const s = getStrings(settings.language);
 
   useEffect(() => {
     if (open) {
@@ -118,7 +120,7 @@ export function QuickOpenModal({
             ref={inputRef}
             type="text"
             className="quick-open-input"
-            placeholder="Type file name to open..."
+            placeholder={s.quickOpenPlaceholder}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -127,7 +129,7 @@ export function QuickOpenModal({
 
         <div className="quick-open-list">
           {filtered.length === 0 ? (
-            <div className="quick-open-empty">No matching files</div>
+            <div className="quick-open-empty">{s.quickOpenEmpty}</div>
           ) : (
             filtered.map((item, idx) => (
               <button

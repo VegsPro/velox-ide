@@ -5,6 +5,7 @@ const LOCAL_STORAGE_KEY = "velox.settings.v1";
 
 export const DEFAULT_SETTINGS: VeloxSettings = {
   ideMode: "standard",
+  language: "ru",
   javaHome: "",
 
   theme: "velox-midnight",

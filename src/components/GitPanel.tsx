@@ -8,11 +8,13 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { gitApi } from "../api/tauri";
-import type { GitFileStatus, GitStatusSummary } from "../types";
+import type { GitFileStatus, GitStatusSummary, UiLanguage } from "../types";
+import { getStrings } from "../utils/i18n";
 
 interface GitPanelProps {
   workspacePath: string | null;
   gitStatus: GitStatusSummary | null;
+  language: UiLanguage;
   onRefresh: () => void;
   onOpenDiff: (filePath: string, staged: boolean) => void;
   onNotify: (msg: string) => void;
@@ -21,10 +23,12 @@ interface GitPanelProps {
 export function GitPanel({
   workspacePath,
   gitStatus,
+  language,
   onRefresh,
   onOpenDiff,
   onNotify,
 }: GitPanelProps) {
+  const s = getStrings(language);
   const [commitMessage, setCommitMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -70,12 +74,12 @@ export function GitPanel({
   return (
     <div className="sidebar-pane">
       <div className="sidebar-header">
-        <span className="sidebar-title">SOURCE CONTROL</span>
+        <span className="sidebar-title">{s.gitTitle}</span>
         {workspacePath && (
           <div className="sidebar-actions">
             <button
               className="icon-btn"
-              title="Stage All Changes"
+              title={s.stageAll}
               disabled={busy || unstagedFiles.length === 0}
               onClick={() =>
                 workspacePath && runAction(() => gitApi.stageAll(workspacePath))
@@ -85,7 +89,7 @@ export function GitPanel({
             </button>
             <button
               className="icon-btn"
-              title="Refresh Git Status"
+              title={s.refresh}
               disabled={busy}
               onClick={onRefresh}
             >
@@ -97,11 +101,11 @@ export function GitPanel({
 
       {!workspacePath ? (
         <div className="empty-sidebar">
-          <p>Open a folder to inspect Git status, stage changes, view diffs, and commit.</p>
+          <p>{s.gitEmpty}</p>
         </div>
       ) : !gitStatus?.isRepo ? (
         <div className="empty-sidebar">
-          <p>This folder is not a Git repository.</p>
+          <p>{s.gitNotRepo}</p>
         </div>
       ) : (
         <div className="git-pane-body">
@@ -114,7 +118,7 @@ export function GitPanel({
             <textarea
               className="git-commit-input"
               rows={3}
-              placeholder="Commit message (Ctrl+Enter to commit)"
+              placeholder={s.commitPlaceholder}
               value={commitMessage}
               onChange={(e) => setCommitMessage(e.target.value)}
               onKeyDown={(e) => {
@@ -130,14 +134,14 @@ export function GitPanel({
               onClick={handleCommit}
             >
               <Check size={14} />
-              <span>Commit Staged ({stagedFiles.length})</span>
+              <span>{s.commitBtn} ({stagedFiles.length})</span>
             </button>
           </div>
 
           <div className="git-lists-scroll">
             <div className="git-section">
               <div className="git-section-header">
-                <span>STAGED CHANGES</span>
+                <span>{s.stagedChanges}</span>
                 <span className="count-pill">{stagedFiles.length}</span>
               </div>
               {stagedFiles.map((file) => (
@@ -172,7 +176,7 @@ export function GitPanel({
 
             <div className="git-section">
               <div className="git-section-header">
-                <span>CHANGES</span>
+                <span>{s.unstagedChanges}</span>
                 <span className="count-pill">{unstagedFiles.length}</span>
               </div>
               {unstagedFiles.map((file) => (

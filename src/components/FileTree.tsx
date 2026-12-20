@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { fsApi } from "../api/tauri";
 import type { FileEntry, GitFileStatus, VeloxSettings } from "../types";
+import { getStrings } from "../utils/i18n";
 import { FileIcon } from "../utils/icons";
 
 interface FileTreeProps {
@@ -290,13 +291,14 @@ export function FileTree({
     gitMap.set(f.path, f);
   }
 
+  const s = getStrings(settings.language);
   const folderTitle = workspacePath
     ? workspacePath.split("/").pop() || workspacePath
-    : "No Folder Open";
+    : s.noWorkspace;
 
   const createRootItem = async (isDir: boolean) => {
     if (!workspacePath) return;
-    const name = window.prompt(isDir ? "New folder name:" : "New file name:");
+    const name = window.prompt(isDir ? `${s.newFolder}:` : `${s.newFile}:`);
     if (!name || !name.trim()) return;
     const target = `${workspacePath}/${name.trim()}`;
     try {
@@ -316,27 +318,27 @@ export function FileTree({
     <div className="sidebar-pane">
       <div className="sidebar-header">
         <span className="sidebar-title" title={workspacePath ?? ""}>
-          EXPLORER · {folderTitle}
+          {s.explorerTitle} · {folderTitle}
         </span>
         {workspacePath && (
           <div className="sidebar-actions">
             <button
               className="icon-btn"
-              title="New File"
+              title={s.newFile}
               onClick={() => createRootItem(false)}
             >
               <FilePlus size={14} />
             </button>
             <button
               className="icon-btn"
-              title="New Folder"
+              title={s.newFolder}
               onClick={() => createRootItem(true)}
             >
               <FolderPlus size={14} />
             </button>
             <button
               className="icon-btn"
-              title="Refresh Explorer"
+              title={s.refresh}
               onClick={onWorkspaceChanged}
             >
               <RefreshCw size={14} />
@@ -347,17 +349,15 @@ export function FileTree({
 
       {!workspacePath ? (
         <div className="empty-sidebar">
-          <p>
-            Open a project folder to browse files, edit code, run terminal, and track Git changes.
-          </p>
+          <p>{s.explorerEmpty}</p>
           <button className="primary-btn" onClick={onOpenFolder}>
-            Open Folder
+            {s.openFolderBtn}
           </button>
         </div>
       ) : (
         <div className="tree-scroll">
           {loading && entries.length === 0 ? (
-            <div className="tree-loading">Loading workspace...</div>
+            <div className="tree-loading">{s.loadingWorkspace}</div>
           ) : (
             entries.map((entry) => (
               <TreeNode

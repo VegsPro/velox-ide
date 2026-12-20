@@ -9,12 +9,14 @@ import {
   Terminal as TermIcon,
   XCircle,
 } from "lucide-react";
-import type { JavaProjectInfo } from "../types";
+import type { JavaProjectInfo, UiLanguage } from "../types";
+import { getStrings } from "../utils/i18n";
 
 interface MavenGradlePanelProps {
   workspacePath: string | null;
   javaInfo: JavaProjectInfo | null;
   running: boolean;
+  language: UiLanguage;
   onRefresh: () => void;
   onRunGoal: (kind: "maven_goal" | "gradle_task", target: string) => void;
   onRunClass: (fqn: string, isTest: boolean) => void;
@@ -29,12 +31,14 @@ export function MavenGradlePanel({
   workspacePath,
   javaInfo,
   running,
+  language,
   onRefresh,
   onRunGoal,
   onRunClass,
   onOpenFile,
   onOpenNewProject,
 }: MavenGradlePanelProps) {
+  const s = getStrings(language);
   const [customTask, setCustomTask] = useState("");
 
   if (!workspacePath) {
@@ -82,7 +86,7 @@ export function MavenGradlePanel({
       <div className="idea-tool-scroll">
         {/* SDK & Tooling Status */}
         <div className="idea-panel-section">
-          <div className="idea-section-title">SDK &amp; Tooling</div>
+          <div className="idea-section-title">{s.sdkAndTooling}</div>
           <div className="idea-env-grid">
             <div className="idea-env-row">
               {javaInfo?.javacVersion ? (
@@ -129,7 +133,7 @@ export function MavenGradlePanel({
         <div className="idea-panel-section">
           <div className="idea-section-title">
             <Hammer size={12} />
-            <span>{isGradle ? "Gradle Tasks" : "Maven Lifecycle"}</span>
+            <span>{isGradle ? s.gradleTasks : s.mavenLifecycle}</span>
           </div>
           <div className="idea-goal-grid">
             {tasks.map((goal) => (
@@ -184,7 +188,7 @@ export function MavenGradlePanel({
         <div className="idea-panel-section">
           <div className="idea-section-title">
             <Play size={12} />
-            <span>Entry Points ({javaInfo?.mainClasses.length ?? 0})</span>
+            <span>{s.entryPoints} ({javaInfo?.mainClasses.length ?? 0})</span>
           </div>
           {!javaInfo || javaInfo.mainClasses.length === 0 ? (
             <div className="idea-muted-note">No public static void main() classes found.</div>
@@ -218,7 +222,7 @@ export function MavenGradlePanel({
         <div className="idea-panel-section">
           <div className="idea-section-title">
             <FlaskConical size={12} />
-            <span>Tests ({javaInfo?.testClasses.length ?? 0})</span>
+            <span>{s.tests} ({javaInfo?.testClasses.length ?? 0})</span>
           </div>
           {!javaInfo || javaInfo.testClasses.length === 0 ? (
             <div className="idea-muted-note">No @Test classes detected.</div>
@@ -252,7 +256,7 @@ export function MavenGradlePanel({
         <div className="idea-panel-section">
           <div className="idea-section-title">
             <Package size={12} />
-            <span>Dependencies ({javaInfo?.dependencies.length ?? 0})</span>
+            <span>{s.dependencies} ({javaInfo?.dependencies.length ?? 0})</span>
           </div>
           {!javaInfo || javaInfo.dependencies.length === 0 ? (
             <div className="idea-muted-note">
