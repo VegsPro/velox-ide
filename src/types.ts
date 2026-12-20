@@ -54,14 +54,61 @@ export interface EditorTab {
   diffStaged?: boolean;
 }
 
+export type IdeMode = "standard" | "idea";
+
 export type SidebarView =
   | "explorer"
   | "search"
   | "git"
   | "outline"
+  | "maven"
   | "ai"
   | "mcp";
-export type BottomPanelMode = "terminal" | "problems";
+export type BottomPanelMode = "terminal" | "problems" | "run" | "build";
+
+export interface JavaEntryPoint {
+  className: string;
+  simpleName: string;
+  packageName: string;
+  filePath: string;
+  line: number;
+  isTest: boolean;
+}
+
+export interface MavenDependency {
+  groupId: string;
+  artifactId: string;
+  version: string;
+  scope: string;
+}
+
+export interface JavaProjectInfo {
+  javaVersion: string | null;
+  javacVersion: string | null;
+  mavenVersion: string | null;
+  gradleVersion: string | null;
+  jdtlsAvailable: boolean;
+  buildSystem: "maven" | "gradle" | "javac" | "none" | string;
+  projectName: string;
+  sourceRoots: string[];
+  mainClasses: JavaEntryPoint[];
+  testClasses: JavaEntryPoint[];
+  dependencies: MavenDependency[];
+  gradleTasks: string[];
+}
+
+export interface JavaRunConfig {
+  id: string;
+  label: string;
+  kind: "main" | "test" | "currentFile" | "maven" | "gradle";
+  target: string;
+  extraArgs?: string;
+}
+
+export interface JavaRunLogLine {
+  stream: "stdout" | "stderr" | "system";
+  line: string;
+}
 
 export interface TerminalTab {
   id: string;
@@ -125,6 +172,9 @@ export interface McpServerSnapshot {
 }
 
 export interface VeloxSettings {
+  ideMode: IdeMode;
+  javaHome: string;
+
   theme: ThemeId;
   accentColor: string;
   uiDensity: UiDensity;

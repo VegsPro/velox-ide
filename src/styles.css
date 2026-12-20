@@ -2207,3 +2207,636 @@ button:disabled {
   color: var(--text-muted);
   font-size: 0.9em;
 }
+
+
+/* ============================================================================
+   IntelliJ IDEA Java Mode Toolbar, Tool Windows, Modals & Run/Build Console
+   ============================================================================ */
+
+.status-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.status-mode-pill:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.status-mode-pill.idea {
+  border-color: rgba(249, 115, 22, 0.55);
+  background: rgba(249, 115, 22, 0.14);
+  color: #fb923c;
+}
+
+.idea-toolbar {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(var(--panel-blur));
+  z-index: 20;
+}
+
+.idea-toolbar-left,
+.idea-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.idea-toolbar-center {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  min-width: 140px;
+}
+
+.idea-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 8px;
+  border-radius: var(--ui-radius);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.idea-logo-sq {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, #fe315d 0%, #f97316 50%, #3b82f6 100%);
+}
+
+.idea-proj-name {
+  font-weight: 600;
+  font-size: 0.9em;
+  color: var(--text-primary);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.idea-build-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.mode-switcher {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--ui-radius);
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+}
+
+.mode-switch-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: calc(var(--ui-radius) - 2px);
+  cursor: pointer;
+}
+
+.mode-switch-btn.active {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.idea-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--ui-radius);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.idea-icon-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+.idea-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.idea-search-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  max-width: 360px;
+  width: 100%;
+  padding: 0 10px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--border);
+  background: var(--bg-root);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.idea-search-pill:hover {
+  border-color: var(--accent);
+  color: var(--text-secondary);
+}
+
+.idea-search-pill span {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.idea-search-pill kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.idea-java-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+  border-right: 1px solid var(--border);
+}
+
+.idea-run-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.idea-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.idea-run-select {
+  appearance: none;
+  height: 26px;
+  max-width: 185px;
+  padding: 0 22px 0 8px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--border);
+  background: var(--bg-root);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.idea-select-caret {
+  position: absolute;
+  right: 6px;
+  pointer-events: none;
+  color: var(--text-muted);
+}
+
+.idea-build-btn,
+.idea-play-btn,
+.idea-stop-btn {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  cursor: pointer;
+}
+
+.idea-build-btn {
+  color: var(--text-primary);
+}
+
+.idea-play-btn {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.35);
+  background: rgba(34, 197, 94, 0.12);
+}
+
+.idea-play-btn:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.24);
+}
+
+.idea-stop-btn {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(239, 68, 68, 0.15);
+}
+
+.idea-build-btn:disabled,
+.idea-play-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* IDEA Welcome */
+.idea-welcome-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(249, 115, 22, 0.15);
+  border: 1px solid rgba(249, 115, 22, 0.45);
+  color: #fb923c;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: 10px;
+}
+
+.idea-env-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 18px;
+}
+
+/* Maven / Gradle Tool Window */
+.idea-tool-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.idea-panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.idea-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.idea-env-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.idea-env-row {
+  display: grid;
+  grid-template-columns: 16px 76px 1fr;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.idea-env-row small {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.idea-goal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.idea-goal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.idea-goal-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.idea-custom-goal-row {
+  display: flex;
+  gap: 6px;
+}
+
+.idea-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.idea-target-row,
+.idea-dep-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: var(--ui-radius);
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+}
+
+.idea-target-link {
+  flex: 1;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  padding: 0;
+  min-width: 0;
+}
+
+.idea-target-link strong,
+.idea-dep-name strong {
+  font-size: 12px;
+}
+
+.idea-target-link small,
+.idea-dep-name small,
+.idea-dep-ver {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.idea-dep-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.idea-muted-note {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Java Run / Build Console */
+.java-console-body {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 12px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: var(--bg-root);
+}
+
+.java-log-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.java-log-line.stream-stderr {
+  color: #fca5a5;
+}
+
+.java-log-line.stream-system {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.java-log-jump {
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 11px;
+  padding: 0 5px;
+  cursor: pointer;
+}
+
+/* IDEA Modals */
+.idea-modal,
+.idea-search-modal {
+  width: min(560px, 92vw);
+  max-height: 82vh;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: calc(var(--ui-radius) + 4px);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.idea-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.idea-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.idea-modal-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+}
+
+.idea-modal-footer {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.idea-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.idea-inline-input {
+  display: flex;
+  gap: 8px;
+}
+
+.idea-inline-input .setting-text-input {
+  flex: 1;
+}
+
+.idea-kind-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.idea-choice-pill {
+  padding: 5px 10px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--border);
+  background: var(--bg-root);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.idea-choice-pill.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.idea-fields-box {
+  max-height: 140px;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--border);
+  background: var(--bg-root);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.idea-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.idea-gen-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.idea-gen-btn {
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.idea-gen-btn:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.idea-gen-btn small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.idea-search-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 10px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-root);
+}
+
+.idea-search-tab {
+  padding: 6px 12px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.idea-search-tab.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent);
+}
+
+.idea-se-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}

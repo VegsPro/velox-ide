@@ -4,6 +4,22 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-20
+
+### Added
+- **Dual IDE Modes (`Standard` & `IDEA Java`):**
+  - Added instant one-click mode switching in the Status Bar, IDEA Toolbar, Welcome Dashboard, and **Settings → Interface Mode**, toggling between classic VS Code-style **Standard** mode and full **IntelliJ IDEA Java** mode.
+- **IntelliJ IDEA Java Toolbar, Run Configurations & Build Engine (`src-tauri/src/java.rs`, `src/components/IdeaToolbar.tsx`):**
+  - Auto-detects installed `java`, `javac`, `JAVA_HOME` (with custom `JAVA_HOME` override in Settings), Maven (`pom.xml`), Gradle (`build.gradle` / `.kts`), and Eclipse JDT Language Server (`jdtls`).
+  - Auto-discovers runnable `main()` classes and `@Test` JUnit classes into a live **Run Configurations** dropdown (`Shift+F10` to Run, `Ctrl+F9` to Build, Stop button, and JUnit Test runner).
+  - Live **Run** and **Build** consoles in the bottom panel with clickable `File.java:line` error and stack-trace jump links.
+- **Maven / Gradle / JDK Tool Window & Wizards (`src/components/MavenGradlePanel.tsx`, `src/components/IdeaModals.tsx`):**
+  - Dedicated **Maven / Gradle** sidebar tool window showing SDK health, lifecycle goals (`clean`, `compile`, `test`, `package`, `build`, `run`), custom task input, entry points, and parsed `pom.xml` / `build.gradle` dependencies.
+  - **New Java Project Wizard** scaffolding Pure JDK, Maven (`pom.xml` + JUnit 5), or Gradle (`build.gradle` + App) workspaces, plus **New Java Class** creator (`Class`, `Interface`, `Record`, `Enum`, `@Annotation`, `JUnit 5 Test`) with automatic package directories.
+- **Java Intelligence, Refactoring & Live Templates (`src/utils/javaEngine.ts`, `@codemirror/lang-java`):**
+  - Added CodeMirror 6 Java grammar (`@codemirror/lang-java`), Eclipse `jdtls` LSP integration, Java AST symbols (classes, interfaces, records, enums, constructors, methods, fields), and IntelliJ Live Templates (`psvm`, `main`, `sout`, `soutf`, `serr`, `fori`, `iter`, `ifn`, `inn`, `psf`, `tryc`, `test`).
+  - **Generate (`Alt+Insert`)** modal for Constructors, Getters, Setters, `equals() & hashCode()`, `toString()`, `main()`, and `@Test`; **Auto-Import & Optimize Imports (`Ctrl+Alt+O`)**, **Reformat Code (`Ctrl+Alt+L`)**, **Rename Symbol (`Shift+F6`)**, **Search Everywhere (`Shift+Shift`)**, and built-in static inspections (missing imports and `==` String comparison warnings).
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

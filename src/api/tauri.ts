@@ -4,6 +4,7 @@ import type {
   FileEntry,
   GitDiffResult,
   GitStatusSummary,
+  JavaProjectInfo,
   LspServerInfo,
   McpServerSnapshot,
   QuickFileItem,
@@ -200,4 +201,34 @@ export const mcpApi = {
     }),
   readResource: (serverId: string, uri: string) =>
     invoke<unknown>("mcp_read_resource", { serverId, uri }),
+};
+
+export const javaApi = {
+  inspectProject: (workspacePath: string | null, javaHomeOverride?: string) =>
+    invoke<JavaProjectInfo>("java_inspect_project", {
+      workspacePath,
+      javaHomeOverride: javaHomeOverride || null,
+    }),
+  createProject: (args: {
+    parentDir: string;
+    projectName: string;
+    groupId: string;
+    template: "javac" | "maven" | "gradle";
+  }) => invoke<string>("java_create_project", args),
+  runAction: (args: {
+    runId: string;
+    workspacePath: string;
+    actionKind:
+      | "build"
+      | "run_file"
+      | "run_class"
+      | "test"
+      | "maven_goal"
+      | "gradle_task"
+      | "clean";
+    target?: string | null;
+    extraArgs?: string | null;
+    javaHomeOverride?: string | null;
+  }) => invoke<string>("java_run_action", args),
+  stopRun: (runId: string) => invoke<void>("java_stop_run", { runId }),
 };

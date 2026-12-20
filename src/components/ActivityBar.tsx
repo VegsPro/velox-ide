@@ -4,6 +4,7 @@ import {
   Files,
   FolderOpen,
   GitBranch,
+  Package,
   Plug,
   Search,
   Settings,
@@ -20,6 +21,7 @@ interface ActivityBarProps {
   mcpConnectedCount: number;
   settingsActive: boolean;
   guidesActive: boolean;
+  ideaMode: boolean;
   onSelectView: (view: SidebarView) => void;
   onToggleTerminal: () => void;
   onOpenFolder: () => void;
@@ -35,6 +37,7 @@ export function ActivityBar({
   mcpConnectedCount,
   settingsActive,
   guidesActive,
+  ideaMode,
   onSelectView,
   onToggleTerminal,
   onOpenFolder,
@@ -76,10 +79,20 @@ export function ActivityBar({
         <button
           className={`activity-btn ${sidebarOpen && activeView === "outline" ? "active" : ""}`}
           onClick={() => onSelectView("outline")}
-          title="Outline / Symbols (Ctrl+Shift+O)"
+          title={ideaMode ? "Structure (Alt+7)" : "Outline / Symbols (Ctrl+Shift+O)"}
         >
           <Braces size={20} strokeWidth={1.75} />
         </button>
+
+        {ideaMode && (
+          <button
+            className={`activity-btn ${sidebarOpen && activeView === "maven" ? "active" : ""}`}
+            onClick={() => onSelectView("maven")}
+            title="Maven / Gradle / JDK Tool Window"
+          >
+            <Package size={20} strokeWidth={1.75} />
+          </button>
+        )}
 
         <button
           className={`activity-btn ${sidebarOpen && activeView === "ai" ? "active" : ""}`}

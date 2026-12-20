@@ -3,6 +3,7 @@ import {
   BookOpen,
   Braces,
   Code2,
+  Coffee,
   Cpu,
   FolderOpen,
   GitBranch,
@@ -71,6 +72,53 @@ export function GuidesView({
           <button className="primary-btn" onClick={onOpenFolder}>
             Открыть папку проекта
           </button>
+        </div>
+      ),
+    },
+    {
+      id: "idea-java",
+      title: "Режим IntelliJ IDEA (Java)",
+      icon: <Coffee size={15} />,
+      tags: [
+        "idea",
+        "java",
+        "maven",
+        "gradle",
+        "jdk",
+        "psvm",
+        "sout",
+        "generate",
+        "refactor",
+      ],
+      content: (
+        <div className="guide-article">
+          <h3>Режим IntelliJ IDEA для разработки на Java</h3>
+          <p>
+            В нижней панели статуса (или в <em>Settings → Interface Mode</em>) можно в один клик переключаться между обычным режимом <strong>Standard</strong> и режимом <strong>IDEA Java</strong>.
+          </p>
+          <ul>
+            <li>
+              <strong>Верхняя панель IntelliJ IDEA:</strong> выбор конфигурации запуска (автоматически находит все классы с <code>main()</code> и тесты <code>@Test</code>), кнопки <strong>Build</strong> (<kbd>Ctrl+F9</kbd>), <strong>Run</strong> (<kbd>Shift+F10</kbd>), <strong>Stop</strong> и <strong>JUnit Tests</strong>.
+            </li>
+            <li>
+              <strong>New Java Project &amp; New Java Class:</strong> мастер создания проектов (Pure JDK, Maven с <code>pom.xml</code> и Gradle с <code>build.gradle</code>) и создания <code>Class / Interface / Record / Enum / @Annotation / JUnit Test</code> с авто-пакетами.
+            </li>
+            <li>
+              <strong>Generate (<kbd>Alt+Insert</kbd>):</strong> мгновенная генерация <em>Constructor</em>, <em>Getters / Setters</em>, <code>equals() &amp; hashCode()</code>, <code>toString()</code>, <code>main()</code> и <code>@Test</code>.
+            </li>
+            <li>
+              <strong>Рефакторинг и инспекции:</strong> Auto-Import и сортировка импортов (<kbd>Ctrl+Alt+O</kbd>), форматирование Java (<kbd>Ctrl+Alt+L</kbd>), переименование символа в файле (<kbd>Shift+F6</kbd>), встроенная проверка <code>==</code> для строк и недостающих импортов.
+            </li>
+            <li>
+              <strong>Live Templates в редакторе:</strong> набирайте <code>psvm</code>, <code>sout</code>, <code>soutf</code>, <code>serr</code>, <code>fori</code>, <code>iter</code>, <code>ifn</code>, <code>inn</code>, <code>psf</code>, <code>test</code> для автоподстановки шаблонов IntelliJ.
+            </li>
+            <li>
+              <strong>Панель Maven / Gradle / JDK:</strong> показывает обнаруженные <code>javac</code>, Maven, Gradle, <code>jdtls</code>, список зависимостей из <code>pom.xml</code> / <code>build.gradle</code> и цели сборки в один клик, а ошибки в консолях <strong>Run / Build</strong> кликабельны и переходят к нужной строке <code>.java</code>.
+            </li>
+            <li>
+              <strong>Search Everywhere (<kbd>Shift+Shift</kbd>):</strong> единый поиск классов, файлов и действий IDEA.
+            </li>
+          </ul>
         </div>
       ),
     },

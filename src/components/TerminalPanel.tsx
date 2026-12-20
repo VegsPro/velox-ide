@@ -7,14 +7,19 @@ import "@xterm/xterm/css/xterm.css";
 import {
   AlertCircle,
   AlertTriangle,
+  Hammer,
+  Play,
   Plus,
+  Square,
   Terminal as TerminalIcon,
+  Trash2,
   X,
 } from "lucide-react";
 import { ptyApi } from "../api/tauri";
 import { getTerminalTheme } from "../themes";
 import type {
   BottomPanelMode,
+  JavaRunLogLine,
   LspDiagnosticItem,
   TerminalTab,
   VeloxSettings,
@@ -29,6 +34,12 @@ interface TerminalPanelProps {
   workspacePath: string | null;
   settings: VeloxSettings;
   problems: LspDiagnosticItem[];
+  runLogs: JavaRunLogLine[];
+  buildLogs: JavaRunLogLine[];
+  javaRunning: boolean;
+  onStopJavaRun: () => void;
+  onClearJavaLogs: (kind: "run" | "build") => void;
+  onOpenJavaLocation: (fileHint: string, line: number) => void;
   onChangeMode: (mode: BottomPanelMode) => void;
   onSelectTab: (id: string) => void;
   onAddTab: () => void;
@@ -203,6 +214,12 @@ export function TerminalPanel({
   workspacePath,
   settings,
   problems,
+  runLogs,
+  buildLogs,
+  javaRunning,
+  onStopJavaRun,
+  onClearJavaLogs,
+  onOpenJavaLocation,
   onChangeMode,
   onSelectTab,
   onAddTab,
@@ -235,6 +252,32 @@ export function TerminalPanel({
               <span className="count-pill">{problems.length}</span>
             )}
           </button>
+
+          {(settings.ideMode === "idea" || runLogs.length > 0) && (
+            <button
+              className={`panel-mode-tab ${mode === "run" ? "active" : ""}`}
+              onClick={() => onChangeMode("run")}
+            >
+              <Play size={12} color={javaRunning ? "var(--green)" : undefined} />
+              <span>Run</span>
+              {runLogs.length > 0 && (
+                <span className="count-pill">{runLogs.length}</span>
+              )}
+            </button>
+          )}
+
+          {(settings.ideMode === "idea" || buildLogs.length > 0) && (
+            <button
+              className={`panel-mode-tab ${mode === "build" ? "active" : ""}`}
+              onClick={() => onChangeMode("build")}
+            >
+              <Hammer size={12} />
+              <span>Build</span>
+              {buildLogs.length > 0 && (
+                <span className="count-pill">{buildLogs.length}</span>
+              )}
+            </button>
+          )}
 
           <span className="header-divider" />
 
@@ -269,6 +312,24 @@ export function TerminalPanel({
         </div>
 
         <div className="terminal-actions">
+          {(mode === "run" || mode === "build") && javaRunning && (
+            <button
+              className="icon-btn"
+              title="Stop Java Process"
+              onClick={onStopJavaRun}
+            >
+              <Square size={13} color="var(--red)" fill="currentColor" />
+            </button>
+          )}
+          {(mode === "run" || mode === "build") && (
+            <button
+              className="icon-btn"
+              title="Clear Console"
+              onClick={() => onClearJavaLogs(mode)}
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
           <button className="icon-btn" title="New Terminal" onClick={onAddTab}>
             <Plus size={14} />
           </button>
@@ -326,6 +387,41 @@ export function TerminalPanel({
                 </span>
               </button>
             ))
+          )}
+        </div>
+      )}
+
+      {(mode === "run" || mode === "build") && (
+        <div className="java-console-body">
+          {(mode === "run" ? runLogs : buildLogs).length === 0 ? (
+            <div className="problems-empty">
+              {mode === "run"
+                ? "Press Run (Shift+F10) to execute your Java application or tests."
+                : "Press Build (Ctrl+F9) to compile with javac, Maven, or Gradle."}
+            </div>
+          ) : (
+            (mode === "run" ? runLogs : buildLogs).map((entry, idx) => {
+              const stackMatch = entry.line.match(/([A-Za-z0-9_/$\\.-]+\.java):(\d+)/);
+              return (
+                <div
+                  key={`${idx}-${entry.stream}`}
+                  className={`java-log-line stream-${entry.stream}`}
+                >
+                  <span>{entry.line}</span>
+                  {stackMatch && (
+                    <button
+                      className="java-log-jump"
+                      onClick={() =>
+                        onOpenJavaLocation(stackMatch[1], Number(stackMatch[2]))
+                      }
+                      title={`Jump to ${stackMatch[1]}:${stackMatch[2]}`}
+                    >
+                      {stackMatch[1].split(/[\\/]/).pop()}:{stackMatch[2]}
+                    </button>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
       )}

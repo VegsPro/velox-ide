@@ -4,6 +4,9 @@ import type { VeloxSettings } from "../types";
 const LOCAL_STORAGE_KEY = "velox.settings.v1";
 
 export const DEFAULT_SETTINGS: VeloxSettings = {
+  ideMode: "standard",
+  javaHome: "",
+
   theme: "velox-midnight",
   accentColor: "#3b82f6",
   uiDensity: "comfortable",
@@ -77,6 +80,11 @@ export const DEFAULT_SETTINGS: VeloxSettings = {
     },
     cpp: {
       command: "clangd",
+      args: [],
+      enabled: true,
+    },
+    java: {
+      command: "jdtls",
       args: [],
       enabled: true,
     },

@@ -24,6 +24,7 @@ import type {
   AiProviderKind,
   FolderArrowStyle,
   IconPackId,
+  IdeMode,
   LspServerInfo,
   SidebarPosition,
   TerminalCursorStyle,
@@ -932,6 +933,10 @@ export function SettingsView({
           {(q || category === "layout") &&
             matchesFilter(
               "layout",
+              "mode",
+              "idea",
+              "java",
+              "jdk",
               "sidebar",
               "activity",
               "status",
@@ -940,7 +945,40 @@ export function SettingsView({
               "font"
             ) && (
               <section className="settings-section">
-                <h3>Interface Layout &amp; UI Font</h3>
+                <h3>Interface Mode, Layout &amp; UI Font</h3>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">IDE Mode (Режим работы)</div>
+                    <div className="setting-desc">
+                      Switch between classic Standard IDE mode and IntelliJ IDEA Java mode (Run/Build toolbar, Maven/Gradle, Alt+Insert Generator, Search Everywhere).
+                    </div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.ideMode}
+                    onChange={(e) => patch("ideMode", e.target.value as IdeMode)}
+                  >
+                    <option value="standard">Standard IDE (VS Code style)</option>
+                    <option value="idea">IDEA Java Mode (IntelliJ IDEA style)</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Custom JAVA_HOME (Optional)</div>
+                    <div className="setting-desc">
+                      Override JDK directory (e.g. C:/Program Files/Java/jdk-21). Leave empty to auto-detect from PATH / JAVA_HOME.
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    className="setting-text-input"
+                    placeholder="Auto-detect JAVA_HOME / PATH"
+                    value={settings.javaHome}
+                    onChange={(e) => patch("javaHome", e.target.value)}
+                  />
+                </div>
 
                 <div className="setting-row">
                   <div>

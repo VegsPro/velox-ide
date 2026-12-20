@@ -8,6 +8,7 @@ import { css } from "@codemirror/lang-css";
 import { markdown } from "@codemirror/lang-markdown";
 import { yaml } from "@codemirror/lang-yaml";
 import { cpp } from "@codemirror/lang-cpp";
+import { java } from "@codemirror/lang-java";
 
 export interface LanguageMeta {
   label: string;
@@ -67,6 +68,31 @@ export function detectLanguage(filePath: string): LanguageMeta {
         label: "JSON",
         badgeColor: "#cbcb41",
         extension: () => json(),
+      };
+    case "java":
+      return {
+        label: "Java",
+        badgeColor: "#ea580c",
+        extension: () => java(),
+      };
+    case "gradle":
+    case "kts":
+      return {
+        label: "Gradle",
+        badgeColor: "#0d9488",
+        extension: () => java(),
+      };
+    case "xml":
+      return {
+        label: "XML",
+        badgeColor: "#d97706",
+        extension: () => html(),
+      };
+    case "properties":
+      return {
+        label: "Properties",
+        badgeColor: "#64748b",
+        extension: () => yaml(),
       };
     case "html":
     case "htm":

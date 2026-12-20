@@ -40,6 +40,7 @@ import type {
   VeloxSettings,
 } from "../types";
 import { getBuiltinCompletionsForFile } from "../utils/completions";
+import { computeJavaStaticInspections } from "../utils/javaEngine";
 import {
   createGhostTextExtension,
   setGhostTextEffect,
@@ -457,8 +458,12 @@ export function CodeEditor({
     }
 
     const doc = view.state.doc;
+    const mergedDiags =
+      settings.ideMode === "idea" && filePath.toLowerCase().endsWith(".java")
+        ? [...diagnostics, ...computeJavaStaticInspections(filePath, doc.toString())]
+        : diagnostics;
     const cmDiagnostics: Diagnostic[] = [];
-    for (const d of diagnostics) {
+    for (const d of mergedDiags) {
       const startLine = Math.min(Math.max(1, d.line), doc.lines);
       const endLine = Math.min(Math.max(startLine, d.endLine), doc.lines);
       const lineObj = doc.line(startLine);
@@ -487,7 +492,7 @@ export function CodeEditor({
       });
     }
     view.dispatch(setDiagnostics(view.state, cmDiagnostics));
-  }, [diagnostics, settings.lspShowDiagnostics, tabId]);
+  }, [diagnostics, content, settings.lspShowDiagnostics, settings.ideMode, filePath, tabId]);
 
   // Jump to line/col
   useEffect(() => {

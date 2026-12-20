@@ -61,6 +61,8 @@ export function getLspSpecForFile(filePath: string): FileLspSpec | null {
     case "hpp":
     case "cc":
       return { serverGroup: "cpp", languageId: "cpp" };
+    case "java":
+      return { serverGroup: "java", languageId: "java" };
     default:
       return null;
   }
@@ -391,8 +393,13 @@ export function extractSymbolsFromEditorState(
         typeName === "FunctionDefinition" ||
         typeName === "FunctionItem" ||
         typeName === "MethodDeclaration" ||
+        typeName === "ConstructorDeclaration" ||
         typeName === "ClassDeclaration" ||
         typeName === "InterfaceDeclaration" ||
+        typeName === "EnumDeclaration" ||
+        typeName === "RecordDeclaration" ||
+        typeName === "AnnotationTypeDeclaration" ||
+        typeName === "FieldDeclaration" ||
         typeName === "TypeAliasDeclaration" ||
         typeName === "StructItem" ||
         typeName === "EnumItem" ||
@@ -407,16 +414,22 @@ export function extractSymbolsFromEditorState(
       const lineObj = doc.lineAt(node.from);
       const snippet = lineObj.text.trim();
       let kind = "symbol";
-      if (typeName.includes("Function") || typeName.includes("Method")) {
+      if (typeName.includes("Constructor")) {
+        kind = "constructor";
+      } else if (typeName.includes("Function") || typeName.includes("Method")) {
         kind = "fn";
+      } else if (typeName.includes("Record")) {
+        kind = "record";
       } else if (typeName.includes("Class")) {
         kind = "class";
       } else if (typeName.includes("Struct")) {
         kind = "struct";
-      } else if (typeName.includes("Interface") || typeName.includes("Trait")) {
+      } else if (typeName.includes("Interface") || typeName.includes("Trait") || typeName.includes("Annotation")) {
         kind = "interface";
       } else if (typeName.includes("Enum")) {
         kind = "enum";
+      } else if (typeName.includes("Field")) {
+        kind = "field";
       } else if (typeName.includes("Type")) {
         kind = "type";
       } else if (typeName.includes("Impl")) {
@@ -427,10 +440,20 @@ export function extractSymbolsFromEditorState(
 
       let name = snippet;
       const nameMatch = snippet.match(
-        /(?:export\s+)?(?:async\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:fn|function|def|class|struct|enum|interface|type|impl|trait)\s+([A-Za-z0-9_<>:]+)/
+        /(?:export\s+)?(?:async\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:fn|function|def|class|struct|enum|interface|record|@interface|type|impl|trait)\s+([A-Za-z0-9_<>:]+)/
       );
       if (nameMatch?.[1]) {
         name = nameMatch[1];
+      } else if (typeName === "MethodDeclaration" || typeName === "ConstructorDeclaration") {
+        const javaMethodMatch = snippet.match(/([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/);
+        if (javaMethodMatch?.[1]) {
+          name = `${javaMethodMatch[1]}()`;
+        }
+      } else if (typeName === "FieldDeclaration") {
+        const javaFieldMatch = snippet.match(/([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:=|;)/);
+        if (javaFieldMatch?.[1]) {
+          name = javaFieldMatch[1];
+        }
       } else if (kind === "heading") {
         name = snippet.replace(/^#+\s*/, "");
       } else if (name.length > 48) {

@@ -2,15 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   BookOpen,
+  Coffee,
+  FilePlus2,
   FolderOpen,
   GitCompare,
+  Hammer,
+  Layers,
   Search,
   Settings,
   Sparkles,
   Terminal,
+  Wand2,
   X,
 } from "lucide-react";
-import { fsApi, gitApi, lspApi, mcpApi, pickWorkspaceFolder } from "./api/tauri";
+import { fsApi, gitApi, javaApi, lspApi, mcpApi, pickWorkspaceFolder } from "./api/tauri";
 import { ActivityBar } from "./components/ActivityBar";
 import { AiPanel } from "./components/AiPanel";
 import { CodeEditor } from "./components/CodeEditor";
@@ -18,6 +23,14 @@ import { DiffViewer } from "./components/DiffViewer";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
 import { GuidesView } from "./components/GuidesView";
+import {
+  GenerateJavaModal,
+  NewJavaClassModal,
+  NewJavaProjectModal,
+  SearchEverywhereModal,
+} from "./components/IdeaModals";
+import { IdeaToolbar } from "./components/IdeaToolbar";
+import { MavenGradlePanel } from "./components/MavenGradlePanel";
 import { McpPanel } from "./components/McpPanel";
 import { OutlinePanel } from "./components/OutlinePanel";
 import { QuickOpenModal } from "./components/QuickOpenModal";
@@ -35,6 +48,10 @@ import type {
   DocumentSymbolItem,
   EditorTab,
   GitStatusSummary,
+  IdeMode,
+  JavaProjectInfo,
+  JavaRunConfig,
+  JavaRunLogLine,
   LspDiagnosticItem,
   McpServerSnapshot,
   QuickFileItem,
@@ -43,6 +60,18 @@ import type {
   VeloxSettings,
 } from "./types";
 import { FileIcon } from "./utils/icons";
+import {
+  buildJavaFileTemplate,
+  formatJavaCode,
+  generateJavaCodeSnippet,
+  inferJavaPackageFromPath,
+  insertIntoJavaClassBody,
+  organizeJavaImports,
+  parseJavaClassInfo,
+  renameSymbolInCode,
+  type JavaGenAction,
+  type JavaNewKind,
+} from "./utils/javaEngine";
 import { detectLanguage } from "./utils/language";
 import {
   getLspSpecForFile,
@@ -109,8 +138,21 @@ export function App() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [wallpaperCssValue, setWallpaperCssValue] = useState<string>("none");
 
+  const [javaInfo, setJavaInfo] = useState<JavaProjectInfo | null>(null);
+  const [selectedRunConfigId, setSelectedRunConfigId] = useState<string>("");
+  const [javaRunning, setJavaRunning] = useState(false);
+  const [runLogs, setRunLogs] = useState<JavaRunLogLine[]>([]);
+  const [buildLogs, setBuildLogs] = useState<JavaRunLogLine[]>([]);
+  const [newProjectModalOpen, setNewProjectModalOpen] = useState(false);
+  const [newClassModalOpen, setNewClassModalOpen] = useState(false);
+  const [generateModalOpen, setGenerateModalOpen] = useState(false);
+  const [searchEverywhereOpen, setSearchEverywhereOpen] = useState(false);
+
   const toastTimerRef = useRef<number | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
+  const activeRunIdRef = useRef<string | null>(null);
+  const activeRunStreamKindRef = useRef<"run" | "build">("run");
+  const lastShiftTapRef = useRef<number>(0);
 
   const refreshMcpServers = useCallback(async () => {
     try {
@@ -252,11 +294,71 @@ export function App() {
     }
   }, [workspacePath]);
 
+  useEffect(() => {
+    let unlistenOut: (() => void) | undefined;
+    let unlistenExit: (() => void) | undefined;
+    void listen<{ runId: string; stream: string; line: string }>(
+      "java-run-output",
+      (ev) => {
+        if (ev.payload.runId !== activeRunIdRef.current) return;
+        const entry: JavaRunLogLine = {
+          stream: (ev.payload.stream as JavaRunLogLine["stream"]) || "stdout",
+          line: ev.payload.line,
+        };
+        if (activeRunStreamKindRef.current === "build") {
+          setBuildLogs((prev) => [...prev.slice(-800), entry]);
+        } else {
+          setRunLogs((prev) => [...prev.slice(-800), entry]);
+        }
+      }
+    ).then((fn) => {
+      unlistenOut = fn;
+    });
+
+    void listen<{ runId: string; exitCode: number; success: boolean }>(
+      "java-run-exit",
+      (ev) => {
+        if (ev.payload.runId !== activeRunIdRef.current) return;
+        setJavaRunning(false);
+        const exitEntry: JavaRunLogLine = {
+          stream: ev.payload.success ? "system" : "stderr",
+          line: `Process finished with exit code ${ev.payload.exitCode}`,
+        };
+        if (activeRunStreamKindRef.current === "build") {
+          setBuildLogs((prev) => [...prev, exitEntry]);
+        } else {
+          setRunLogs((prev) => [...prev, exitEntry]);
+        }
+      }
+    ).then((fn) => {
+      unlistenExit = fn;
+    });
+
+    return () => {
+      unlistenOut?.();
+      unlistenExit?.();
+    };
+  }, []);
+
+  const refreshJavaProject = useCallback(async () => {
+    try {
+      const info = await javaApi.inspectProject(workspacePath, settings.javaHome);
+      setJavaInfo(info);
+    } catch {
+      setJavaInfo(null);
+    }
+  }, [workspacePath, settings.javaHome]);
+
+  useEffect(() => {
+    void refreshJavaProject();
+  }, [refreshJavaProject, refreshToken]);
+
   const handleWorkspaceChanged = useCallback(() => {
     setRefreshToken((t) => t + 1);
     void refreshGit();
     void refreshWorkspaceIndex();
-  }, [refreshGit, refreshWorkspaceIndex]);
+    void refreshJavaProject();
+  }, [refreshGit, refreshWorkspaceIndex, refreshJavaProject]);
 
   const handleAiModifiedFile = useCallback(
     async (modifiedPath: string) => {
@@ -429,6 +531,349 @@ export function App() {
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
 
+  const activeIsJava = Boolean(
+    activeTab?.kind === "file" && activeTab.path.toLowerCase().endsWith(".java")
+  );
+
+  const runConfigs = useMemo<JavaRunConfig[]>(() => {
+    const list: JavaRunConfig[] = [];
+    if (javaInfo) {
+      for (const mc of javaInfo.mainClasses) {
+        list.push({
+          id: `main:${mc.className}`,
+          label: `Run ${mc.simpleName} (${mc.className})`,
+          kind: "main",
+          target: mc.className,
+        });
+      }
+      for (const tc of javaInfo.testClasses) {
+        list.push({
+          id: `test:${tc.className}`,
+          label: `Test ${tc.simpleName}`,
+          kind: "test",
+          target: tc.className,
+        });
+      }
+      if (javaInfo.buildSystem === "maven") {
+        list.push({
+          id: "maven:test",
+          label: "Maven: mvn test",
+          kind: "maven",
+          target: "test",
+        });
+      } else if (javaInfo.buildSystem === "gradle") {
+        list.push({
+          id: "gradle:run",
+          label: "Gradle: gradle run",
+          kind: "gradle",
+          target: "run",
+        });
+      }
+    }
+    if (activeTab?.kind === "file" && activeTab.path.toLowerCase().endsWith(".java")) {
+      list.push({
+        id: `file:${activeTab.path}`,
+        label: `Current File: ${activeTab.title}`,
+        kind: "currentFile",
+        target: activeTab.path,
+      });
+    }
+    return list;
+  }, [javaInfo, activeTab?.id, activeTab?.kind, activeTab?.path, activeTab?.title]);
+
+  useEffect(() => {
+    if (runConfigs.length === 0) {
+      if (selectedRunConfigId) setSelectedRunConfigId("");
+      return;
+    }
+    if (!runConfigs.some((c) => c.id === selectedRunConfigId)) {
+      setSelectedRunConfigId(runConfigs[0].id);
+    }
+  }, [runConfigs, selectedRunConfigId]);
+
+  const toggleIdeMode = useCallback(
+    (explicit?: IdeMode) => {
+      const next: IdeMode =
+        explicit ?? (settings.ideMode === "idea" ? "standard" : "idea");
+      updateSettings({ ...settings, ideMode: next });
+      if (next === "standard" && sidebarView === "maven") {
+        setSidebarView("explorer");
+      }
+      if (next === "standard" && (bottomPanelMode === "run" || bottomPanelMode === "build")) {
+        setBottomPanelMode("terminal");
+      }
+      notify(
+        next === "idea"
+          ? "Switched to IntelliJ IDEA Java Mode"
+          : "Switched to Standard IDE Mode"
+      );
+    },
+    [settings, updateSettings, sidebarView, bottomPanelMode, notify]
+  );
+
+  const launchJavaAction = useCallback(
+    async (
+      streamKind: "run" | "build",
+      actionKind:
+        | "build"
+        | "run_file"
+        | "run_class"
+        | "test"
+        | "maven_goal"
+        | "gradle_task"
+        | "clean",
+      target?: string | null
+    ) => {
+      if (!workspacePath) {
+        notify("Open a Java project folder first.");
+        return;
+      }
+      if (activeTab?.dirty && activeTab.kind === "file") {
+        await saveTab(activeTab.id);
+      }
+      const rid = `java-${Date.now()}`;
+      activeRunIdRef.current = rid;
+      activeRunStreamKindRef.current = streamKind;
+      setJavaRunning(true);
+      if (streamKind === "build") {
+        setBuildLogs([]);
+        setBottomPanelMode("build");
+      } else {
+        setRunLogs([]);
+        setBottomPanelMode("run");
+      }
+      setBottomPanelOpen(true);
+      try {
+        await javaApi.runAction({
+          runId: rid,
+          workspacePath,
+          actionKind,
+          target: target ?? null,
+          javaHomeOverride: settings.javaHome || null,
+        });
+      } catch (err) {
+        setJavaRunning(false);
+        const msg = String(err);
+        if (streamKind === "build") {
+          setBuildLogs((prev) => [...prev, { stream: "stderr", line: msg }]);
+        } else {
+          setRunLogs((prev) => [...prev, { stream: "stderr", line: msg }]);
+        }
+        notify(msg);
+      }
+    },
+    [workspacePath, activeTab, settings.javaHome, notify]
+  );
+
+  const handleStopJavaRun = useCallback(async () => {
+    if (!activeRunIdRef.current) return;
+    await javaApi.stopRun(activeRunIdRef.current).catch(() => {});
+    setJavaRunning(false);
+    notify("Java process stopped.");
+  }, [notify]);
+
+  const handleRunSelected = useCallback(() => {
+    const cfg =
+      runConfigs.find((c) => c.id === selectedRunConfigId) ?? runConfigs[0];
+    if (!cfg) {
+      notify("No runnable Java main class or active .java file found.");
+      return;
+    }
+    if (cfg.kind === "main") {
+      void launchJavaAction("run", "run_class", cfg.target);
+    } else if (cfg.kind === "test") {
+      void launchJavaAction("run", "test", cfg.target);
+    } else if (cfg.kind === "currentFile") {
+      void launchJavaAction("run", "run_file", cfg.target);
+    } else if (cfg.kind === "maven") {
+      void launchJavaAction("build", "maven_goal", cfg.target);
+    } else if (cfg.kind === "gradle") {
+      void launchJavaAction("run", "gradle_task", cfg.target);
+    }
+  }, [runConfigs, selectedRunConfigId, launchJavaAction, notify]);
+
+  const handleCreateJavaProject = useCallback(
+    async (args: {
+      parentDir: string;
+      projectName: string;
+      groupId: string;
+      template: "javac" | "maven" | "gradle";
+    }) => {
+      try {
+        const createdDir = await javaApi.createProject(args);
+        setNewProjectModalOpen(false);
+        setWorkspacePath(createdDir);
+        setTabs((prev) => prev.filter((t) => t.kind === "settings" || t.kind === "guides"));
+        setActiveTabId(null);
+        setDiagnosticsByFile({});
+        setSidebarOpen(true);
+        setSidebarView("explorer");
+        if (settings.ideMode !== "idea") {
+          updateSettings({ ...settings, ideMode: "idea" });
+        }
+        setRefreshToken((t) => t + 1);
+        const pkgPath = (args.groupId || "com.example").replace(/\./g, "/");
+        const entryFile =
+          args.template === "javac"
+            ? `${createdDir}/src/${pkgPath}/Main.java`
+            : `${createdDir}/src/main/java/${pkgPath}/Main.java`;
+        window.setTimeout(() => {
+          void openFileTab(entryFile);
+        }, 180);
+        notify(`Created Java project: ${args.projectName}`);
+      } catch (err) {
+        notify(String(err));
+      }
+    },
+    [settings, updateSettings, openFileTab, notify]
+  );
+
+  const handleCreateJavaClass = useCallback(
+    async (nameOrFqn: string, kind: JavaNewKind) => {
+      if (!workspacePath) {
+        notify("Open a Java project folder first.");
+        return;
+      }
+      const clean = nameOrFqn.replace(/\.java$/i, "").trim();
+      if (!clean) return;
+      const parts = clean.split(".").filter(Boolean);
+      const simpleName = parts[parts.length - 1];
+      let pkgName = parts.slice(0, -1).join(".");
+
+      let sourceRoot = `${workspacePath}/src/main/java`;
+      if (kind === "test" && javaInfo?.sourceRoots.includes("src/test/java")) {
+        sourceRoot = `${workspacePath}/src/test/java`;
+      } else if (!javaInfo?.sourceRoots.includes("src/main/java")) {
+        sourceRoot = javaInfo?.sourceRoots.includes("src")
+          ? `${workspacePath}/src`
+          : workspacePath;
+      }
+
+      if (!pkgName && activeTab?.kind === "file" && activeTab.path.endsWith(".java")) {
+        pkgName = inferJavaPackageFromPath(activeTab.path, workspacePath);
+      }
+
+      const relDir = pkgName ? `/${pkgName.replace(/\./g, "/")}` : "";
+      const targetPath = `${sourceRoot}${relDir}/${simpleName}.java`;
+      const code = buildJavaFileTemplate(simpleName, pkgName, kind);
+
+      try {
+        await fsApi.writeFile(targetPath, code);
+        setNewClassModalOpen(false);
+        handleWorkspaceChanged();
+        await openFileTab(targetPath);
+        notify(`Created ${simpleName}.java`);
+      } catch (err) {
+        notify(String(err));
+      }
+    },
+    [workspacePath, javaInfo, activeTab, handleWorkspaceChanged, openFileTab, notify]
+  );
+
+  const handleGenerateJavaCode = useCallback(
+    (action: JavaGenAction, selectedFields: string[]) => {
+      if (!activeTab || activeTab.kind !== "file") return;
+      const info = parseJavaClassInfo(activeTab.content);
+      const { snippet, requiredImport } = generateJavaCodeSnippet(
+        info,
+        action,
+        selectedFields
+      );
+      if (!snippet.trim()) {
+        notify("No matching fields selected for generation.");
+        return;
+      }
+      const nextContent = insertIntoJavaClassBody(
+        activeTab.content,
+        snippet,
+        requiredImport
+      );
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === activeTab.id
+            ? { ...t, content: nextContent, dirty: nextContent !== t.savedContent }
+            : t
+        )
+      );
+      setGenerateModalOpen(false);
+      notify(`Generated ${action.replace("_", " & ")} in ${activeTab.title}`);
+    },
+    [activeTab, notify]
+  );
+
+  const handleOrganizeImports = useCallback(() => {
+    if (!activeTab || !activeIsJava) return;
+    const { code, added } = organizeJavaImports(activeTab.content);
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeTab.id
+          ? { ...t, content: code, dirty: code !== t.savedContent }
+          : t
+      )
+    );
+    notify(
+      added.length > 0
+        ? `Auto-imported ${added.length} class(es) & organized imports`
+        : "Imports organized & sorted"
+    );
+  }, [activeTab, activeIsJava, notify]);
+
+  const handleFormatJava = useCallback(() => {
+    if (!activeTab || !activeIsJava) return;
+    const formatted = formatJavaCode(activeTab.content, settings.editorTabSize || 4);
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeTab.id
+          ? { ...t, content: formatted, dirty: formatted !== t.savedContent }
+          : t
+      )
+    );
+    notify(`Formatted ${activeTab.title}`);
+  }, [activeTab, activeIsJava, settings.editorTabSize, notify]);
+
+  const handleRenameSymbol = useCallback(() => {
+    if (!activeTab || activeTab.kind !== "file") return;
+    const oldName = window.prompt("Rename symbol (current identifier):");
+    if (!oldName || !oldName.trim()) return;
+    const newName = window.prompt(`Rename '${oldName.trim()}' to:`, oldName.trim());
+    if (!newName || !newName.trim() || newName.trim() === oldName.trim()) return;
+    const { code, count } = renameSymbolInCode(
+      activeTab.content,
+      oldName.trim(),
+      newName.trim()
+    );
+    if (count === 0) {
+      notify(`Identifier '${oldName.trim()}' not found in ${activeTab.title}`);
+      return;
+    }
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeTab.id
+          ? { ...t, content: code, dirty: code !== t.savedContent }
+          : t
+      )
+    );
+    notify(`Renamed ${count} occurrence(s) of '${oldName.trim()}'`);
+  }, [activeTab, notify]);
+
+  const handleOpenJavaLocation = useCallback(
+    (fileHint: string, line: number) => {
+      const clean = fileHint.replace(/\\/g, "/");
+      const exact = workspaceFiles.find(
+        (f) => f.path === clean || f.relativePath === clean || f.path.endsWith(`/${clean}`) || f.name === clean.split("/").pop()
+      );
+      if (exact) {
+        void openFileTab(exact.path, line, 1);
+      } else if (workspacePath) {
+        const candidate = clean.startsWith("/") || /^[a-zA-Z]:/.test(clean)
+          ? clean
+          : `${workspacePath}/${clean}`;
+        void openFileTab(candidate, line, 1);
+      }
+    },
+    [workspaceFiles, workspacePath, openFileTab]
+  );
+
   const saveTab = useCallback(
     async (tabId: string) => {
       const target = tabs.find((t) => t.id === tabId);
@@ -550,18 +995,67 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Shift" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) {
+        const now = Date.now();
+        if (settings.ideMode === "idea" && now - lastShiftTapRef.current < 360) {
+          e.preventDefault();
+          lastShiftTapRef.current = 0;
+          if (workspacePath) {
+            void refreshWorkspaceIndex();
+          }
+          setSearchEverywhereOpen(true);
+          return;
+        }
+        lastShiftTapRef.current = now;
+      } else if (e.key !== "Shift") {
+        lastShiftTapRef.current = 0;
+      }
+
       if (e.key === "F1") {
         e.preventDefault();
         openGuidesTab();
         return;
       }
+      if (e.altKey && e.key === "Insert" && settings.ideMode === "idea") {
+        e.preventDefault();
+        if (activeIsJava) {
+          setGenerateModalOpen(true);
+        } else {
+          setNewClassModalOpen(true);
+        }
+        return;
+      }
+      if (e.shiftKey && e.key === "F10" && settings.ideMode === "idea") {
+        e.preventDefault();
+        handleRunSelected();
+        return;
+      }
+      if (e.shiftKey && e.key === "F6" && settings.ideMode === "idea") {
+        e.preventDefault();
+        handleRenameSymbol();
+        return;
+      }
+
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
 
       const key = e.key.toLowerCase();
-      if (key === "," && !e.shiftKey) {
+      if (e.key === "F9" && settings.ideMode === "idea") {
+        e.preventDefault();
+        void launchJavaAction("build", "build");
+      } else if (e.altKey && key === "l" && settings.ideMode === "idea") {
+        e.preventDefault();
+        handleFormatJava();
+      } else if (e.altKey && key === "o" && settings.ideMode === "idea") {
+        e.preventDefault();
+        handleOrganizeImports();
+      } else if (key === "," && !e.shiftKey) {
         e.preventDefault();
         openSettingsTab();
+      } else if (e.shiftKey && key === "p" && settings.ideMode === "idea") {
+        e.preventDefault();
+        if (workspacePath) void refreshWorkspaceIndex();
+        setSearchEverywhereOpen(true);
       } else if (key === "p" && !e.shiftKey) {
         e.preventDefault();
         if (workspacePath) {
@@ -628,6 +1122,13 @@ export function App() {
     refreshWorkspaceIndex,
     refreshGit,
     notify,
+    settings.ideMode,
+    activeIsJava,
+    handleRunSelected,
+    handleRenameSymbol,
+    handleFormatJava,
+    handleOrganizeImports,
+    launchJavaAction,
   ]);
 
   const startSidebarResize = (e: React.MouseEvent) => {
@@ -698,6 +1199,7 @@ export function App() {
       mcpConnectedCount={connectedMcpServers.length}
       settingsActive={activeTab?.kind === "settings"}
       guidesActive={activeTab?.kind === "guides"}
+      ideaMode={settings.ideMode === "idea"}
       onSelectView={handleSelectSidebar}
       onToggleTerminal={() => {
         setBottomPanelMode("terminal");
@@ -762,6 +1264,20 @@ export function App() {
             }}
           />
         )}
+        {sidebarView === "maven" && (
+          <MavenGradlePanel
+            workspacePath={workspacePath}
+            javaInfo={javaInfo}
+            running={javaRunning}
+            onRefresh={() => void refreshJavaProject()}
+            onRunGoal={(kind, target) => void launchJavaAction("build", kind, target)}
+            onRunClass={(fqn, isTest) =>
+              void launchJavaAction("run", isTest ? "test" : "run_class", fqn)
+            }
+            onOpenFile={(p, line) => void openFileTab(p, line)}
+            onOpenNewProject={() => setNewProjectModalOpen(true)}
+          />
+        )}
         {sidebarView === "ai" && (
           <AiPanel
             workspacePath={workspacePath}
@@ -803,8 +1319,157 @@ export function App() {
 
   const hasWallpaper = wallpaperCssValue !== "none";
 
+  const parsedActiveJavaClass = useMemo(() => {
+    if (!activeTab || !activeIsJava) return null;
+    return parseJavaClassInfo(activeTab.content);
+  }, [activeTab, activeIsJava]);
+
+  const searchEverywhereActions = useMemo(
+    () => [
+      {
+        id: "run-selected",
+        label: "Run Active Java Configuration",
+        shortcut: "Shift+F10",
+        run: handleRunSelected,
+      },
+      {
+        id: "build-project",
+        label: "Build Java Project (javac / Maven / Gradle)",
+        shortcut: "Ctrl+F9",
+        run: () => void launchJavaAction("build", "build"),
+      },
+      {
+        id: "run-tests",
+        label: "Run JUnit Tests",
+        run: () => void launchJavaAction("run", "test", null),
+      },
+      {
+        id: "new-java-project",
+        label: "New Java Project Wizard...",
+        run: () => setNewProjectModalOpen(true),
+      },
+      {
+        id: "new-java-class",
+        label: "New Java Class / Interface / Record...",
+        run: () => setNewClassModalOpen(true),
+      },
+      {
+        id: "generate-code",
+        label: "Generate Constructor / Getters / Setters / toString",
+        shortcut: "Alt+Insert",
+        run: () => {
+          if (activeIsJava) setGenerateModalOpen(true);
+          else notify("Open a .java file first.");
+        },
+      },
+      {
+        id: "organize-imports",
+        label: "Auto-Import & Optimize Java Imports",
+        shortcut: "Ctrl+Alt+O",
+        run: handleOrganizeImports,
+      },
+      {
+        id: "format-java",
+        label: "Reformat Java Code",
+        shortcut: "Ctrl+Alt+L",
+        run: handleFormatJava,
+      },
+      {
+        id: "rename-symbol",
+        label: "Rename Symbol in Current File",
+        shortcut: "Shift+F6",
+        run: handleRenameSymbol,
+      },
+      {
+        id: "toggle-mode",
+        label:
+          settings.ideMode === "idea"
+            ? "Switch to Standard IDE Mode"
+            : "Switch to IntelliJ IDEA Java Mode",
+        run: () => toggleIdeMode(),
+      },
+      {
+        id: "open-maven",
+        label: "Open Maven / Gradle / JDK Tool Window",
+        run: () => {
+          setSidebarView("maven");
+          setSidebarOpen(true);
+        },
+      },
+      {
+        id: "open-settings",
+        label: "Open IDE Settings",
+        shortcut: "Ctrl+,",
+        run: openSettingsTab,
+      },
+      {
+        id: "open-guides",
+        label: "Open IDE Guides",
+        shortcut: "F1",
+        run: openGuidesTab,
+      },
+    ],
+    [
+      handleRunSelected,
+      launchJavaAction,
+      activeIsJava,
+      notify,
+      handleOrganizeImports,
+      handleFormatJava,
+      handleRenameSymbol,
+      settings.ideMode,
+      toggleIdeMode,
+      openSettingsTab,
+      openGuidesTab,
+    ]
+  );
+
   return (
-    <div className={`ide-shell ${hasWallpaper ? "has-wallpaper" : ""}`}>
+    <div
+      className={`ide-shell ${hasWallpaper ? "has-wallpaper" : ""} ${
+        settings.ideMode === "idea" ? "idea-mode" : ""
+      }`}
+    >
+      {settings.ideMode === "idea" && (
+        <IdeaToolbar
+          workspacePath={workspacePath}
+          javaInfo={javaInfo}
+          runConfigs={runConfigs}
+          selectedConfigId={selectedRunConfigId}
+          running={javaRunning}
+          gitBranch={gitStatus?.branch ?? ""}
+          isGitRepo={Boolean(gitStatus?.isRepo)}
+          activeIsJava={activeIsJava}
+          settings={settings}
+          onSelectConfig={setSelectedRunConfigId}
+          onRunSelected={handleRunSelected}
+          onStopRun={() => void handleStopJavaRun()}
+          onBuildProject={() => void launchJavaAction("build", "build")}
+          onRunTests={() => void launchJavaAction("run", "test", null)}
+          onOpenSearchEverywhere={() => {
+            if (workspacePath) void refreshWorkspaceIndex();
+            setSearchEverywhereOpen(true);
+          }}
+          onOpenNewProject={() => setNewProjectModalOpen(true)}
+          onOpenNewJavaClass={() => setNewClassModalOpen(true)}
+          onOpenGenerate={() => setGenerateModalOpen(true)}
+          onOrganizeImports={handleOrganizeImports}
+          onFormatJava={handleFormatJava}
+          onOpenRename={handleRenameSymbol}
+          onRefreshJava={() => void refreshJavaProject()}
+          onOpenGit={() => {
+            setSidebarView("git");
+            setSidebarOpen(true);
+            void refreshGit();
+          }}
+          onOpenAi={() => {
+            setSidebarView("ai");
+            setSidebarOpen(true);
+          }}
+          onOpenSettings={openSettingsTab}
+          onSwitchMode={(m) => toggleIdeMode(m)}
+        />
+      )}
       {hasWallpaper && (
         <div
           className="ide-wallpaper-layer"
@@ -892,12 +1557,102 @@ export function App() {
 
             <div className="editor-stage">
               {!activeTab ? (
-                <div className="welcome-screen">
-                  <div className="welcome-logo">VELOX IDE</div>
-                  <p className="welcome-subtitle">
-                    Fast, customizable AI-native IDE with LSP, Ghost Text, Agents, and MCP
-                  </p>
-                  <div className="welcome-actions">
+                settings.ideMode === "idea" ? (
+                  <div className="welcome-screen">
+                    <div className="idea-welcome-badge">
+                      <Coffee size={15} />
+                      <span>INTELLIJ IDEA JAVA MODE</span>
+                    </div>
+                    <div className="welcome-logo">VELOX IDEA</div>
+                    <p className="welcome-subtitle">
+                      Java JDK · Maven &amp; Gradle · JUnit Runner · Alt+Insert Generator · Eclipse JDT LS
+                    </p>
+                    <div className="idea-env-strip">
+                      <span>JDK: {javaInfo?.javacVersion || "Not found"}</span>
+                      <span>·</span>
+                      <span>Build: {(javaInfo?.buildSystem || "none").toUpperCase()}</span>
+                      <span>·</span>
+                      <span>
+                        Main: {javaInfo?.mainClasses.length ?? 0} · Tests:{" "}
+                        {javaInfo?.testClasses.length ?? 0}
+                      </span>
+                    </div>
+                    <div className="welcome-actions">
+                      <button
+                        className="welcome-card"
+                        onClick={() => setNewProjectModalOpen(true)}
+                      >
+                        <Hammer size={18} />
+                        <div>
+                          <strong>New Java Project</strong>
+                          <span>Maven / Gradle / JDK</span>
+                        </div>
+                      </button>
+                      <button
+                        className="welcome-card"
+                        onClick={() => void handleOpenFolder()}
+                      >
+                        <FolderOpen size={18} />
+                        <div>
+                          <strong>Open Java Project</strong>
+                          <span>Ctrl+O</span>
+                        </div>
+                      </button>
+                      <button
+                        className="welcome-card"
+                        onClick={() => setNewClassModalOpen(true)}
+                      >
+                        <FilePlus2 size={18} />
+                        <div>
+                          <strong>New Java Class</strong>
+                          <span>Class / Record / Test</span>
+                        </div>
+                      </button>
+                      <button
+                        className="welcome-card"
+                        onClick={() => {
+                          if (workspacePath) void refreshWorkspaceIndex();
+                          setSearchEverywhereOpen(true);
+                        }}
+                      >
+                        <Search size={18} />
+                        <div>
+                          <strong>Search Everywhere</strong>
+                          <span>Shift+Shift</span>
+                        </div>
+                      </button>
+                      <button
+                        className="welcome-card"
+                        onClick={() => {
+                          setSidebarView("maven");
+                          setSidebarOpen(true);
+                        }}
+                      >
+                        <Layers size={18} />
+                        <div>
+                          <strong>Maven / Gradle Tool</strong>
+                          <span>Goals &amp; Dependencies</span>
+                        </div>
+                      </button>
+                      <button
+                        className="welcome-card"
+                        onClick={() => toggleIdeMode("standard")}
+                      >
+                        <Wand2 size={18} />
+                        <div>
+                          <strong>Switch to Standard IDE</strong>
+                          <span>Classic VS Code Mode</span>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="welcome-screen">
+                    <div className="welcome-logo">VELOX IDE</div>
+                    <p className="welcome-subtitle">
+                      Fast, customizable AI-native IDE with LSP, Ghost Text, Agents, and MCP
+                    </p>
+                    <div className="welcome-actions">
                     <button
                       className="welcome-card"
                       onClick={() => void handleOpenFolder()}
@@ -967,6 +1722,7 @@ export function App() {
                     </button>
                   </div>
                 </div>
+                )
               ) : activeTab.kind === "settings" ? (
                 <SettingsView
                   settings={settings}
@@ -1050,6 +1806,15 @@ export function App() {
             workspacePath={workspacePath}
             settings={settings}
             problems={allProblems}
+            runLogs={runLogs}
+            buildLogs={buildLogs}
+            javaRunning={javaRunning}
+            onStopJavaRun={() => void handleStopJavaRun()}
+            onClearJavaLogs={(kind) => {
+              if (kind === "run") setRunLogs([]);
+              else setBuildLogs([]);
+            }}
+            onOpenJavaLocation={handleOpenJavaLocation}
             onChangeMode={setBottomPanelMode}
             onSelectTab={setActiveTerminalId}
             onAddTab={addTerminalTab}
@@ -1070,6 +1835,7 @@ export function App() {
 
       {settings.showStatusBar && (
         <StatusBar
+          ideMode={settings.ideMode}
           workspacePath={workspacePath}
           branch={gitStatus?.branch ?? ""}
           isGitRepo={Boolean(gitStatus?.isRepo)}
@@ -1080,6 +1846,7 @@ export function App() {
           errorCount={errorCount}
           warningCount={warningCount}
           statusMessage={statusMessage}
+          onToggleMode={() => toggleIdeMode()}
           onToggleTerminal={() => {
             setBottomPanelMode("terminal");
             setBottomPanelOpen((v) => !v);
@@ -1104,6 +1871,34 @@ export function App() {
         settings={settings}
         onClose={() => setQuickOpenVisible(false)}
         onSelect={(p) => void openFileTab(p)}
+      />
+
+      <NewJavaProjectModal
+        open={newProjectModalOpen}
+        defaultParentDir={workspacePath ?? ""}
+        onClose={() => setNewProjectModalOpen(false)}
+        onCreate={(args) => void handleCreateJavaProject(args)}
+      />
+
+      <NewJavaClassModal
+        open={newClassModalOpen}
+        onClose={() => setNewClassModalOpen(false)}
+        onCreate={(name, kind) => void handleCreateJavaClass(name, kind)}
+      />
+
+      <GenerateJavaModal
+        open={generateModalOpen}
+        classInfo={parsedActiveJavaClass}
+        onClose={() => setGenerateModalOpen(false)}
+        onGenerate={handleGenerateJavaCode}
+      />
+
+      <SearchEverywhereModal
+        open={searchEverywhereOpen}
+        files={workspaceFiles}
+        actions={searchEverywhereActions}
+        onClose={() => setSearchEverywhereOpen(false)}
+        onOpenFile={(p) => void openFileTab(p)}
       />
     </div>
   );

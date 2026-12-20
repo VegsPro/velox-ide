@@ -1,12 +1,14 @@
 mod ai;
 mod fs_ops;
 mod git;
+mod java;
 mod lsp;
 mod mcp;
 mod settings;
 mod terminal;
 
 use ai::AiState;
+use java::JavaRunState;
 use lsp::LspState;
 use mcp::McpState;
 use terminal::PtyState;
@@ -19,6 +21,7 @@ pub fn run() {
         .manage(LspState::new())
         .manage(AiState::new())
         .manage(McpState::new())
+        .manage(JavaRunState::new())
         .invoke_handler(tauri::generate_handler![
             fs_ops::list_directory,
             fs_ops::read_file_content,
@@ -58,6 +61,10 @@ pub fn run() {
             mcp::mcp_list_servers,
             mcp::mcp_call_tool,
             mcp::mcp_read_resource,
+            java::java_inspect_project,
+            java::java_create_project,
+            java::java_run_action,
+            java::java_stop_run,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Velox IDE");

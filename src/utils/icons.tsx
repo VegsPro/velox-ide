@@ -33,6 +33,19 @@ function getBadgeText(fileName: string): { text: string; bg: string } {
       return { text: "JX", bg: "#0891b2" };
     case "rs":
       return { text: "RS", bg: "#c2410c" };
+    case "java":
+      return { text: "JV", bg: "#ea580c" };
+    case "gradle":
+    case "kts":
+      return { text: "GR", bg: "#0d9488" };
+    case "xml":
+      return { text: "XM", bg: "#d97706" };
+    case "properties":
+      return { text: "PR", bg: "#475569" };
+    case "jar":
+      return { text: "JR", bg: "#b45309" };
+    case "class":
+      return { text: "CL", bg: "#64748b" };
     case "py":
       return { text: "PY", bg: "#2563eb" };
     case "go":

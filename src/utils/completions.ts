@@ -152,10 +152,156 @@ const GO_COMPLETIONS: Completion[] = [
   { label: "fmt.Println", type: "function", apply: "fmt.Println()" },
 ];
 
+const JAVA_COMPLETIONS: Completion[] = [
+  // IntelliJ Live Templates
+  {
+    label: "psvm",
+    type: "keyword",
+    detail: "IDEA Live Template: main()",
+    boost: 99,
+    apply: "public static void main(String[] args) {\n    \n}",
+  },
+  {
+    label: "main",
+    type: "keyword",
+    detail: "IDEA Live Template: main()",
+    boost: 95,
+    apply: "public static void main(String[] args) {\n    \n}",
+  },
+  {
+    label: "sout",
+    type: "function",
+    detail: "IDEA: System.out.println()",
+    boost: 98,
+    apply: "System.out.println();",
+  },
+  {
+    label: "soutf",
+    type: "function",
+    detail: "IDEA: System.out.printf()",
+    boost: 92,
+    apply: 'System.out.printf("%s%n", );',
+  },
+  {
+    label: "serr",
+    type: "function",
+    detail: "IDEA: System.err.println()",
+    boost: 90,
+    apply: "System.err.println();",
+  },
+  {
+    label: "fori",
+    type: "keyword",
+    detail: "IDEA: indexed for loop",
+    boost: 90,
+    apply: "for (int i = 0; i < ; i++) {\n    \n}",
+  },
+  {
+    label: "iter",
+    type: "keyword",
+    detail: "IDEA: enhanced for-each loop",
+    boost: 90,
+    apply: "for (var item : ) {\n    \n}",
+  },
+  {
+    label: "ifn",
+    type: "keyword",
+    detail: "IDEA: if (x == null)",
+    boost: 88,
+    apply: "if ( == null) {\n    \n}",
+  },
+  {
+    label: "inn",
+    type: "keyword",
+    detail: "IDEA: if (x != null)",
+    boost: 88,
+    apply: "if ( != null) {\n    \n}",
+  },
+  {
+    label: "psf",
+    type: "keyword",
+    detail: "public static final",
+    apply: "public static final ",
+  },
+  {
+    label: "psfi",
+    type: "keyword",
+    detail: "public static final int",
+    apply: "public static final int ",
+  },
+  {
+    label: "psfs",
+    type: "keyword",
+    detail: "public static final String",
+    apply: "public static final String ",
+  },
+  {
+    label: "tryc",
+    type: "keyword",
+    detail: "try / catch block",
+    apply: "try {\n    \n} catch (Exception e) {\n    throw new RuntimeException(e);\n}",
+  },
+  {
+    label: "test",
+    type: "function",
+    detail: "JUnit 5 @Test method",
+    apply: "@Test\nvoid shouldWork() {\n    \n}",
+  },
+  // Java keywords & types
+  { label: "package", type: "keyword" },
+  { label: "import", type: "keyword" },
+  { label: "public", type: "keyword" },
+  { label: "private", type: "keyword" },
+  { label: "protected", type: "keyword" },
+  { label: "static", type: "keyword" },
+  { label: "final", type: "keyword" },
+  { label: "abstract", type: "keyword" },
+  { label: "class", type: "keyword" },
+  { label: "interface", type: "keyword" },
+  { label: "record", type: "keyword" },
+  { label: "enum", type: "keyword" },
+  { label: "extends", type: "keyword" },
+  { label: "implements", type: "keyword" },
+  { label: "return", type: "keyword" },
+  { label: "var", type: "keyword" },
+  { label: "void", type: "type" },
+  { label: "boolean", type: "type" },
+  { label: "int", type: "type" },
+  { label: "long", type: "type" },
+  { label: "double", type: "type" },
+  { label: "String", type: "class", detail: "java.lang" },
+  { label: "Object", type: "class", detail: "java.lang" },
+  { label: "Integer", type: "class", detail: "java.lang" },
+  { label: "List", type: "interface", detail: "java.util" },
+  { label: "ArrayList", type: "class", detail: "java.util" },
+  { label: "Map", type: "interface", detail: "java.util" },
+  { label: "HashMap", type: "class", detail: "java.util" },
+  { label: "Set", type: "interface", detail: "java.util" },
+  { label: "HashSet", type: "class", detail: "java.util" },
+  { label: "Optional", type: "class", detail: "java.util" },
+  { label: "Stream", type: "interface", detail: "java.util.stream" },
+  { label: "Collectors", type: "class", detail: "java.util.stream" },
+  { label: "CompletableFuture", type: "class", detail: "java.util.concurrent" },
+  { label: "Objects", type: "class", detail: "java.util" },
+  { label: "Arrays", type: "class", detail: "java.util" },
+  { label: "Collections", type: "class", detail: "java.util" },
+  { label: "Path", type: "interface", detail: "java.nio.file" },
+  { label: "Files", type: "class", detail: "java.nio.file" },
+  { label: "Scanner", type: "class", detail: "java.util" },
+  { label: "BigDecimal", type: "class", detail: "java.math" },
+  { label: "LocalDateTime", type: "class", detail: "java.time" },
+  { label: "@Override", type: "keyword" },
+  { label: "@Test", type: "keyword" },
+  { label: "@Deprecated", type: "keyword" },
+  { label: "@SuppressWarnings", type: "keyword" },
+];
+
 export function getBuiltinCompletionsForFile(filePath: string): Completion[] {
   const lower = filePath.toLowerCase();
   const ext = lower.includes(".") ? lower.split(".").pop() ?? "" : "";
   switch (ext) {
+    case "java":
+      return JAVA_COMPLETIONS;
     case "ts":
     case "tsx":
     case "js":

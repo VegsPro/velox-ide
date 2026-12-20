@@ -2,12 +2,16 @@ import {
   AlertCircle,
   AlertTriangle,
   BookOpen,
+  Coffee,
   GitBranch,
+  Layers,
   Settings,
   Terminal,
 } from "lucide-react";
+import type { IdeMode } from "../types";
 
 interface StatusBarProps {
+  ideMode: IdeMode;
   workspacePath: string | null;
   branch: string;
   isGitRepo: boolean;
@@ -18,6 +22,7 @@ interface StatusBarProps {
   errorCount: number;
   warningCount: number;
   statusMessage: string | null;
+  onToggleMode: () => void;
   onToggleTerminal: () => void;
   onOpenProblems: () => void;
   onOpenGit: () => void;
@@ -26,6 +31,7 @@ interface StatusBarProps {
 }
 
 export function StatusBar({
+  ideMode,
   workspacePath,
   branch,
   isGitRepo,
@@ -36,6 +42,7 @@ export function StatusBar({
   errorCount,
   warningCount,
   statusMessage,
+  onToggleMode,
   onToggleTerminal,
   onOpenProblems,
   onOpenGit,
@@ -50,6 +57,23 @@ export function StatusBar({
     <footer className="status-bar">
       <div className="status-left">
         <span className="status-brand">VELOX</span>
+        <button
+          className={`status-mode-pill ${ideMode === "idea" ? "idea" : ""}`}
+          onClick={onToggleMode}
+          title="Переключить режим: Standard IDE / IntelliJ IDEA Java"
+        >
+          {ideMode === "idea" ? (
+            <>
+              <Coffee size={11} />
+              <span>IDEA Java</span>
+            </>
+          ) : (
+            <>
+              <Layers size={11} />
+              <span>Standard</span>
+            </>
+          )}
+        </button>
         <span className="status-item muted" title={workspacePath ?? ""}>
           {folderName}
         </span>
