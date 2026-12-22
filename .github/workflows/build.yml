@@ -120,7 +120,7 @@ jobs:
           SDKMGR="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
           echo "Using SDK_DIR=$SDK_DIR"
           yes | "$SDKMGR" --licenses >/dev/null || true
-          "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          "$SDKMGR" "platform-tools" "platforms;android-36" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           echo "NDK_HOME=$SDK_DIR/ndk/27.2.12479018" >> "$GITHUB_ENV"
@@ -149,7 +149,7 @@ jobs:
 
           gradle_path = Path("src-tauri/gen/android/app/build.gradle.kts")
           txt = gradle_path.read_text(encoding="utf-8")
-          txt = re.sub(r"compileSdk\s*=\s*\d+", "compileSdk = 35", txt)
+          txt = re.sub(r"compileSdk\s*=\s*\d+", "compileSdk = 36", txt)
           txt = re.sub(r"targetSdk\s*=\s*\d+", "targetSdk = 35", txt)
           txt = re.sub(r"minSdk\s*=\s*\d+", "minSdk = 26", txt)
           gradle_path.write_text(txt, encoding="utf-8")
