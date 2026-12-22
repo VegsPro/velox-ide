@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  Code2,
   Coffee,
   FolderOpen,
   FolderPlus,
@@ -31,7 +32,7 @@ interface MobileHeaderProps {
   onOpenQuickOpen: () => void;
   onSave: () => void;
   onOpenAi: () => void;
-  onToggleMode: () => void;
+  onSelectMode: (mode: IdeMode) => void;
   onOpenProjects: () => void;
   onRunJava: () => void;
   onToggleTerminal: () => void;
@@ -49,7 +50,7 @@ export function MobileHeader({
   onOpenQuickOpen,
   onSave,
   onOpenAi,
-  onToggleMode,
+  onSelectMode,
   onOpenProjects,
   onRunJava,
   onToggleTerminal,
@@ -58,6 +59,8 @@ export function MobileHeader({
   const wsName = workspacePath
     ? workspacePath.split("/").pop() || workspacePath
     : s.noWorkspace;
+  const nextMode: IdeMode =
+    ideMode === "standard" ? "idea" : ideMode === "idea" ? "pycharm" : "standard";
 
   return (
     <header className="mobile-header">
@@ -89,7 +92,7 @@ export function MobileHeader({
           </button>
         )}
 
-        {ideMode === "idea" && (
+        {(ideMode === "idea" || ideMode === "pycharm") && (
           <button
             className="mobile-icon-btn play"
             onClick={onRunJava}
@@ -117,12 +120,22 @@ export function MobileHeader({
         </button>
 
         <button
-          className={`mobile-mode-chip ${ideMode === "idea" ? "idea" : ""}`}
-          onClick={onToggleMode}
-          title="Switch Mode"
+          className={`mobile-mode-chip ${
+            ideMode === "idea" ? "idea" : ideMode === "pycharm" ? "pycharm" : ""
+          }`}
+          onClick={() => onSelectMode(nextMode)}
+          title="Switch Mode: Standard / IDEA / PyCharm"
         >
-          {ideMode === "idea" ? <Coffee size={13} /> : <Layers size={13} />}
-          <span>{ideMode === "idea" ? "IDEA" : "STD"}</span>
+          {ideMode === "idea" ? (
+            <Coffee size={13} />
+          ) : ideMode === "pycharm" ? (
+            <Code2 size={13} />
+          ) : (
+            <Layers size={13} />
+          )}
+          <span>
+            {ideMode === "idea" ? "IDEA" : ideMode === "pycharm" ? "PY" : "STD"}
+          </span>
         </button>
 
         <button

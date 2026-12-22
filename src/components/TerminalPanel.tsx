@@ -255,7 +255,9 @@ export function TerminalPanel({
             )}
           </button>
 
-          {(settings.ideMode === "idea" || runLogs.length > 0) && (
+          {(settings.ideMode === "idea" ||
+            settings.ideMode === "pycharm" ||
+            runLogs.length > 0) && (
             <button
               className={`panel-mode-tab ${mode === "run" ? "active" : ""}`}
               onClick={() => onChangeMode("run")}
@@ -268,7 +270,9 @@ export function TerminalPanel({
             </button>
           )}
 
-          {(settings.ideMode === "idea" || buildLogs.length > 0) && (
+          {(settings.ideMode === "idea" ||
+            settings.ideMode === "pycharm" ||
+            buildLogs.length > 0) && (
             <button
               className={`panel-mode-tab ${mode === "build" ? "active" : ""}`}
               onClick={() => onChangeMode("build")}

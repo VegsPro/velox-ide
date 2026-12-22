@@ -23,6 +23,7 @@ export interface IdeStrings {
   aiTooltip: string;
   mcpTooltip: string;
   mavenTooltip: string;
+  pythonTooltip: string;
 
   // Explorer
   newFile: string;
@@ -99,6 +100,10 @@ export interface IdeStrings {
   noWorkspace: string;
   modeStandard: string;
   modeIdea: string;
+  modePycharm: string;
+  modeStandardDesc: string;
+  modeIdeaDesc: string;
+  modePycharmDesc: string;
   terminalBtn: string;
   guidesBtn: string;
   updateBtn: string;
@@ -120,6 +125,13 @@ export interface IdeStrings {
   ideaSearchEverywhere: string;
   ideaMavenTool: string;
   ideaSwitchStandard: string;
+  pycharmWelcomeBadge: string;
+  pycharmWelcomeSubtitle: string;
+  pycharmNewProject: string;
+  pycharmOpenProject: string;
+  pycharmNewFile: string;
+  pycharmPackagesTool: string;
+  pycharmConsole: string;
 
   // Quick Open & Diff
   quickOpenPlaceholder: string;
@@ -187,6 +199,7 @@ const EN_STRINGS: IdeStrings = {
   aiTooltip: "AI Agent (Ctrl+Shift+A)",
   mcpTooltip: "MCP Servers (Ctrl+Shift+M)",
   mavenTooltip: "Maven / Gradle / JDK Tool Window",
+  pythonTooltip: "Python Packages, Venv & Interpreter",
 
   newFile: "New File",
   newFolder: "New Folder",
@@ -255,6 +268,10 @@ const EN_STRINGS: IdeStrings = {
   noWorkspace: "No Workspace",
   modeStandard: "Standard",
   modeIdea: "IDEA Java",
+  modePycharm: "PyCharm",
+  modeStandardDesc: "Universal VS Code workflow, AI & MCP",
+  modeIdeaDesc: "Java JDK, Maven, Gradle, JUnit & Alt+Insert",
+  modePycharmDesc: "Python, .venv, pip, pytest, FastAPI/Django",
   terminalBtn: "Terminal",
   guidesBtn: "Guides",
   updateBtn: "Update",
@@ -275,6 +292,13 @@ const EN_STRINGS: IdeStrings = {
   ideaSearchEverywhere: "Search Everywhere",
   ideaMavenTool: "Maven / Gradle Tool",
   ideaSwitchStandard: "Switch to Standard IDE",
+  pycharmWelcomeBadge: "PYCHARM PYTHON MODE",
+  pycharmWelcomeSubtitle: "Python 3 · .venv & pip · Pytest Runner · Alt+Insert Generator · PEP 8 & Pyright LSP",
+  pycharmNewProject: "New Python Project",
+  pycharmOpenProject: "Open Python Project",
+  pycharmNewFile: "New Python File",
+  pycharmPackagesTool: "Python Packages & Venv",
+  pycharmConsole: "Python Console (REPL)",
 
   quickOpenPlaceholder: "Type a file name or path to open...",
   quickOpenEmpty: "No matching files found.",
@@ -339,6 +363,7 @@ const RU_STRINGS: IdeStrings = {
   aiTooltip: "ИИ-агент (Ctrl+Shift+A)",
   mcpTooltip: "MCP-серверы (Ctrl+Shift+M)",
   mavenTooltip: "Панель Maven / Gradle / JDK",
+  pythonTooltip: "Пакеты Python, .venv и интерпретатор",
 
   newFile: "Новый файл",
   newFolder: "Новая папка",
@@ -407,6 +432,10 @@ const RU_STRINGS: IdeStrings = {
   noWorkspace: "Нет папки",
   modeStandard: "Обычный",
   modeIdea: "IDEA Java",
+  modePycharm: "PyCharm",
+  modeStandardDesc: "Универсальный редактор в стиле VS Code",
+  modeIdeaDesc: "Java JDK, Maven, Gradle, JUnit и Alt+Insert",
+  modePycharmDesc: "Python, .venv, pip, pytest, FastAPI и Django",
   terminalBtn: "Терминал",
   guidesBtn: "Гайды",
   updateBtn: "Обновить до",
@@ -427,6 +456,13 @@ const RU_STRINGS: IdeStrings = {
   ideaSearchEverywhere: "Search Everywhere",
   ideaMavenTool: "Окно Maven / Gradle",
   ideaSwitchStandard: "Обычный режим IDE",
+  pycharmWelcomeBadge: "РЕЖИМ PYCHARM (PYTHON)",
+  pycharmWelcomeSubtitle: "Python 3 · .venv и pip · Pytest · Генератор Alt+Insert · PEP 8 и Pyright LSP",
+  pycharmNewProject: "Новый Python-проект",
+  pycharmOpenProject: "Открыть Python-проект",
+  pycharmNewFile: "Новый Python-файл",
+  pycharmPackagesTool: "Пакеты Python и .venv",
+  pycharmConsole: "Консоль Python (REPL)",
 
   quickOpenPlaceholder: "Введите имя или путь к файлу...",
   quickOpenEmpty: "Подходящие файлы не найдены.",

@@ -54,7 +54,7 @@ export interface EditorTab {
   diffStaged?: boolean;
 }
 
-export type IdeMode = "standard" | "idea";
+export type IdeMode = "standard" | "idea" | "pycharm";
 export type UiLanguage = "ru" | "en";
 
 export type SidebarView =
@@ -63,6 +63,7 @@ export type SidebarView =
   | "git"
   | "outline"
   | "maven"
+  | "python"
   | "ai"
   | "mcp";
 export type BottomPanelMode = "terminal" | "problems" | "run" | "build";
@@ -109,6 +110,46 @@ export interface JavaRunConfig {
 export interface JavaRunLogLine {
   stream: "stdout" | "stderr" | "system";
   line: string;
+}
+
+export interface PythonEntryPoint {
+  name: string;
+  modulePath: string;
+  filePath: string;
+  line: number;
+  kind: "script" | "test" | "fastapi" | "flask" | "django" | string;
+}
+
+export interface PythonPackageItem {
+  name: string;
+  version: string;
+  source: "requirements" | "pyproject" | "installed" | string;
+}
+
+export interface PythonProjectInfo {
+  pythonVersion: string | null;
+  pythonPath: string | null;
+  venvPath: string | null;
+  venvActive: boolean;
+  pipVersion: string | null;
+  pytestAvailable: boolean;
+  ruffAvailable: boolean;
+  blackAvailable: boolean;
+  pyrightAvailable: boolean;
+  framework: "fastapi" | "flask" | "django" | "pytest" | "python" | string;
+  projectName: string;
+  requirementsFiles: string[];
+  hasPyproject: boolean;
+  entryPoints: PythonEntryPoint[];
+  testFiles: PythonEntryPoint[];
+  packages: PythonPackageItem[];
+}
+
+export interface PythonRunConfig {
+  id: string;
+  label: string;
+  kind: "file" | "module" | "test" | "pytestAll" | "lint" | "currentFile";
+  target: string;
 }
 
 export interface TerminalTab {
@@ -177,6 +218,7 @@ export interface VeloxSettings {
   ideMode: IdeMode;
   language: UiLanguage;
   javaHome: string;
+  pythonPath: string;
 
   theme: ThemeId;
   accentColor: string;

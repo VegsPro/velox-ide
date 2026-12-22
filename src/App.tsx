@@ -2,13 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   BookOpen,
+  Code2,
   Coffee,
   Download,
   FilePlus2,
+  FlaskConical,
   FolderOpen,
   GitCompare,
   Hammer,
   Layers,
+  Package,
   Search,
   Settings,
   Sparkles,
@@ -16,7 +19,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { fsApi, gitApi, javaApi, lspApi, mcpApi, pickWorkspaceFolder, updaterApi } from "./api/tauri";
+import { fsApi, gitApi, javaApi, lspApi, mcpApi, pickWorkspaceFolder, pythonApi, updaterApi } from "./api/tauri";
 import { ActivityBar } from "./components/ActivityBar";
 import { AiPanel } from "./components/AiPanel";
 import { CodeEditor } from "./components/CodeEditor";
@@ -39,6 +42,13 @@ import {
   MobileProjectsModal,
 } from "./components/MobileToolbar";
 import { OutlinePanel } from "./components/OutlinePanel";
+import {
+  NewPythonFileModal,
+  NewPythonProjectModal,
+  PythonGenerateModal,
+} from "./components/PyCharmModals";
+import { PyCharmToolbar } from "./components/PyCharmToolbar";
+import { PythonEnvPanel } from "./components/PythonEnvPanel";
 import { QuickOpenModal } from "./components/QuickOpenModal";
 import { SearchPanel } from "./components/SearchPanel";
 import { SettingsView } from "./components/SettingsView";
@@ -60,6 +70,8 @@ import type {
   JavaRunLogLine,
   LspDiagnosticItem,
   McpServerSnapshot,
+  PythonProjectInfo,
+  PythonRunConfig,
   QuickFileItem,
   SidebarView,
   TerminalTab,
@@ -81,6 +93,15 @@ import {
   type JavaGenAction,
   type JavaNewKind,
 } from "./utils/javaEngine";
+import {
+  buildPythonFileTemplate,
+  formatPythonSource,
+  generatePythonCode,
+  organizePythonImports,
+  parsePythonFile,
+  type PythonGenAction,
+  type PythonNewKind,
+} from "./utils/pythonEngine";
 import { detectLanguage } from "./utils/language";
 import {
   getLspSpecForFile,
@@ -156,6 +177,12 @@ export function App() {
   const [newClassModalOpen, setNewClassModalOpen] = useState(false);
   const [generateModalOpen, setGenerateModalOpen] = useState(false);
   const [searchEverywhereOpen, setSearchEverywhereOpen] = useState(false);
+
+  const [pythonInfo, setPythonInfo] = useState<PythonProjectInfo | null>(null);
+  const [selectedPyConfigId, setSelectedPyConfigId] = useState<string>("");
+  const [newPyProjectOpen, setNewPyProjectOpen] = useState(false);
+  const [newPyFileOpen, setNewPyFileOpen] = useState(false);
+  const [pyGenerateOpen, setPyGenerateOpen] = useState(false);
 
   const [currentVersion, setCurrentVersion] = useState("0.4.2");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
@@ -460,6 +487,66 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    let unlistenPyOut: (() => void) | null = null;
+    let unlistenPyExit: (() => void) | null = null;
+
+    void listen<{ runId: string; stream: string; line: string }>(
+      "python-run-output",
+      (ev) => {
+        if (ev.payload.runId !== activeRunIdRef.current) return;
+        const entry: JavaRunLogLine = {
+          stream: (ev.payload.stream as JavaRunLogLine["stream"]) || "stdout",
+          line: ev.payload.line,
+        };
+        if (activeRunStreamKindRef.current === "build") {
+          setBuildLogs((prev) => [...prev.slice(-800), entry]);
+        } else {
+          setRunLogs((prev) => [...prev.slice(-800), entry]);
+        }
+      }
+    ).then((fn) => {
+      unlistenPyOut = fn;
+    });
+
+    void listen<{ runId: string; exitCode: number; success: boolean }>(
+      "python-run-exit",
+      (ev) => {
+        if (ev.payload.runId !== activeRunIdRef.current) return;
+        setJavaRunning(false);
+        const exitEntry: JavaRunLogLine = {
+          stream: ev.payload.success ? "system" : "stderr",
+          line: `Python process finished with exit code ${ev.payload.exitCode}`,
+        };
+        if (activeRunStreamKindRef.current === "build") {
+          setBuildLogs((prev) => [...prev, exitEntry]);
+        } else {
+          setRunLogs((prev) => [...prev, exitEntry]);
+        }
+      }
+    ).then((fn) => {
+      unlistenPyExit = fn;
+    });
+
+    return () => {
+      unlistenPyOut?.();
+      unlistenPyExit?.();
+    };
+  }, []);
+
+  const refreshPythonProject = useCallback(async () => {
+    try {
+      const info = await pythonApi.inspectProject(workspacePath, settings.pythonPath);
+      setPythonInfo(info);
+    } catch {
+      setPythonInfo(null);
+    }
+  }, [workspacePath, settings.pythonPath]);
+
+  useEffect(() => {
+    void refreshPythonProject();
+  }, [refreshPythonProject, refreshToken]);
+
   const refreshJavaProject = useCallback(async () => {
     try {
       const info = await javaApi.inspectProject(workspacePath, settings.javaHome);
@@ -478,7 +565,8 @@ export function App() {
     void refreshGit();
     void refreshWorkspaceIndex();
     void refreshJavaProject();
-  }, [refreshGit, refreshWorkspaceIndex, refreshJavaProject]);
+    void refreshPythonProject();
+  }, [refreshGit, refreshWorkspaceIndex, refreshJavaProject, refreshPythonProject]);
 
   const handleAiModifiedFile = useCallback(
     async (modifiedPath: string) => {
@@ -662,6 +750,58 @@ export function App() {
   const activeIsJava = Boolean(
     activeTab?.kind === "file" && activeTab.path.toLowerCase().endsWith(".java")
   );
+  const activeIsPython = Boolean(
+    activeTab?.kind === "file" && activeTab.path.toLowerCase().endsWith(".py")
+  );
+
+  const pythonRunConfigs = useMemo<PythonRunConfig[]>(() => {
+    const list: PythonRunConfig[] = [];
+    if (pythonInfo) {
+      for (const ep of pythonInfo.entryPoints) {
+        list.push({
+          id: `pyfile:${ep.filePath}`,
+          label: `Run ${ep.name}`,
+          kind: "file",
+          target: ep.filePath,
+        });
+      }
+      if (pythonInfo.testFiles.length > 0 || pythonInfo.pytestAvailable) {
+        list.push({
+          id: "pytest:all",
+          label: "pytest (All Tests)",
+          kind: "pytestAll",
+          target: "",
+        });
+      }
+      for (const tf of pythonInfo.testFiles) {
+        list.push({
+          id: `pytest:${tf.filePath}`,
+          label: `Test ${tf.name}`,
+          kind: "test",
+          target: tf.filePath,
+        });
+      }
+    }
+    if (activeTab?.kind === "file" && activeTab.path.toLowerCase().endsWith(".py")) {
+      list.push({
+        id: `pycur:${activeTab.path}`,
+        label: `Current File: ${activeTab.title}`,
+        kind: "currentFile",
+        target: activeTab.path,
+      });
+    }
+    return list;
+  }, [pythonInfo, activeTab?.id, activeTab?.kind, activeTab?.path, activeTab?.title]);
+
+  useEffect(() => {
+    if (pythonRunConfigs.length === 0) {
+      if (selectedPyConfigId) setSelectedPyConfigId("");
+      return;
+    }
+    if (!pythonRunConfigs.some((c) => c.id === selectedPyConfigId)) {
+      setSelectedPyConfigId(pythonRunConfigs[0].id);
+    }
+  }, [pythonRunConfigs, selectedPyConfigId]);
 
   const runConfigs = useMemo<JavaRunConfig[]>(() => {
     const list: JavaRunConfig[] = [];
@@ -722,10 +862,18 @@ export function App() {
   const toggleIdeMode = useCallback(
     (explicit?: IdeMode) => {
       const next: IdeMode =
-        explicit ?? (settings.ideMode === "idea" ? "standard" : "idea");
+        explicit ??
+        (settings.ideMode === "standard"
+          ? "idea"
+          : settings.ideMode === "idea"
+          ? "pycharm"
+          : "standard");
       updateSettings({ ...settings, ideMode: next });
-      if (next === "standard" && sidebarView === "maven") {
-        setSidebarView("explorer");
+      if (next !== "idea" && sidebarView === "maven") {
+        setSidebarView(next === "pycharm" ? "python" : "explorer");
+      }
+      if (next !== "pycharm" && sidebarView === "python") {
+        setSidebarView(next === "idea" ? "maven" : "explorer");
       }
       if (next === "standard" && (bottomPanelMode === "run" || bottomPanelMode === "build")) {
         setBottomPanelMode("terminal");
@@ -733,11 +881,213 @@ export function App() {
       notify(
         next === "idea"
           ? "Switched to IntelliJ IDEA Java Mode"
+          : next === "pycharm"
+          ? "Switched to PyCharm Python Mode"
           : "Switched to Standard IDE Mode"
       );
     },
     [settings, updateSettings, sidebarView, bottomPanelMode, notify]
   );
+
+  const launchPythonAction = useCallback(
+    async (
+      streamKind: "run" | "build",
+      actionKind:
+        | "run_file"
+        | "run_module"
+        | "test"
+        | "create_venv"
+        | "pip_install"
+        | "pip_install_requirements"
+        | "pip_uninstall"
+        | "pip_freeze"
+        | "lint_ruff"
+        | "format_black",
+      target?: string | null
+    ) => {
+      if (!workspacePath) {
+        notify("Open a Python project folder first.");
+        return;
+      }
+      if (activeTab?.dirty && activeTab.kind === "file") {
+        await saveTab(activeTab.id);
+      }
+      const rid = `py-${Date.now()}`;
+      activeRunIdRef.current = rid;
+      activeRunStreamKindRef.current = streamKind;
+      setJavaRunning(true);
+      if (streamKind === "build") {
+        setBuildLogs([]);
+        setBottomPanelMode("build");
+      } else {
+        setRunLogs([]);
+        setBottomPanelMode("run");
+      }
+      setBottomPanelOpen(true);
+      try {
+        await pythonApi.runAction({
+          runId: rid,
+          workspacePath,
+          actionKind,
+          target: target ?? null,
+          pythonPathOverride: settings.pythonPath || null,
+        });
+        if (
+          actionKind === "create_venv" ||
+          actionKind === "pip_install" ||
+          actionKind === "pip_install_requirements" ||
+          actionKind === "pip_uninstall"
+        ) {
+          setTimeout(() => void refreshPythonProject(), 1800);
+        }
+      } catch (err) {
+        setJavaRunning(false);
+        const msg = String(err);
+        if (streamKind === "build") {
+          setBuildLogs((prev) => [...prev, { stream: "stderr", line: msg }]);
+        } else {
+          setRunLogs((prev) => [...prev, { stream: "stderr", line: msg }]);
+        }
+        notify(msg);
+      }
+    },
+    [workspacePath, activeTab, settings.pythonPath, notify, refreshPythonProject]
+  );
+
+  const handleStopPythonOrJava = useCallback(async () => {
+    if (!activeRunIdRef.current) return;
+    if (activeRunIdRef.current.startsWith("py-")) {
+      await pythonApi.stopRun(activeRunIdRef.current).catch(() => {});
+    } else {
+      await javaApi.stopRun(activeRunIdRef.current).catch(() => {});
+    }
+    setJavaRunning(false);
+    notify("Process stopped.");
+  }, [notify]);
+
+  const handleRunPythonSelected = useCallback(() => {
+    const cfg =
+      pythonRunConfigs.find((c) => c.id === selectedPyConfigId) ?? pythonRunConfigs[0];
+    if (!cfg) {
+      notify("No runnable Python script or active .py file found.");
+      return;
+    }
+    if (cfg.kind === "file" || cfg.kind === "currentFile") {
+      void launchPythonAction("run", "run_file", cfg.target);
+    } else if (cfg.kind === "pytestAll") {
+      void launchPythonAction("run", "test", null);
+    } else if (cfg.kind === "test") {
+      void launchPythonAction("run", "test", cfg.target);
+    } else if (cfg.kind === "module") {
+      void launchPythonAction("run", "run_module", cfg.target);
+    }
+  }, [pythonRunConfigs, selectedPyConfigId, launchPythonAction, notify]);
+
+  const handleCreatePythonProject = useCallback(
+    async (args: {
+      parentDir: string;
+      projectName: string;
+      template: "pure" | "pytest" | "fastapi" | "flask";
+      createVenv: boolean;
+    }) => {
+      try {
+        const createdDir = await pythonApi.createProject({
+          ...args,
+          pythonPathOverride: settings.pythonPath || null,
+        });
+        setNewPyProjectOpen(false);
+        setWorkspacePath(createdDir);
+        setTabs((prev) => prev.filter((t) => t.kind === "settings" || t.kind === "guides"));
+        setActiveTabId(null);
+        setDiagnosticsByFile({});
+        setSidebarView("explorer");
+        setSidebarOpen(true);
+        if (settings.ideMode !== "pycharm") {
+          updateSettings({ ...settings, ideMode: "pycharm" });
+        }
+        setRefreshToken((t) => t + 1);
+        notify(`Created Python project ${args.projectName}`);
+      } catch (err) {
+        notify(`Failed to create Python project: ${String(err)}`);
+      }
+    },
+    [settings, updateSettings, notify]
+  );
+
+  const handleCreatePythonFile = useCallback(
+    async (args: { kind: PythonNewKind; name: string }) => {
+      if (!workspacePath) {
+        notify("Open a Python workspace folder first.");
+        return;
+      }
+      const { fileName, content } = buildPythonFileTemplate(args.kind, args.name);
+      const baseDir =
+        activeTab?.kind === "file" && activeTab.path.includes("/")
+          ? activeTab.path.slice(0, activeTab.path.lastIndexOf("/"))
+          : workspacePath;
+      const targetPath = `${baseDir}/${fileName}`;
+      try {
+        await fsApi.writeFile(targetPath, content);
+        setNewPyFileOpen(false);
+        handleWorkspaceChanged();
+        await openFileTab(targetPath);
+        notify(`Created ${fileName}`);
+      } catch (err) {
+        notify(String(err));
+      }
+    },
+    [workspacePath, activeTab, handleWorkspaceChanged, openFileTab, notify]
+  );
+
+  const handleGeneratePythonCode = useCallback(
+    (action: PythonGenAction) => {
+      if (!activeTab || activeTab.kind !== "file") return;
+      const parsed = parsePythonFile(activeTab.content);
+      const snippet = generatePythonCode(action, parsed);
+      const sep = activeTab.content.endsWith("\n") ? "\n" : "\n\n";
+      const nextContent = `${activeTab.content}${sep}${snippet}`;
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === activeTab.id
+            ? { ...t, content: nextContent, dirty: nextContent !== t.savedContent }
+            : t
+        )
+      );
+      setPyGenerateOpen(false);
+      notify(`Generated Python ${action} in ${activeTab.title}`);
+    },
+    [activeTab, notify]
+  );
+
+  const handleOrganizePythonImports = useCallback(() => {
+    if (!activeTab || !activeIsPython) return;
+    const { updated, removedCount } = organizePythonImports(activeTab.content);
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeTab.id
+          ? { ...t, content: updated, dirty: updated !== t.savedContent }
+          : t
+      )
+    );
+    notify(
+      removedCount > 0
+        ? `Optimized imports (${removedCount} duplicate(s) removed)`
+        : "Python imports sorted (stdlib / 3rd-party / local)"
+    );
+  }, [activeTab, activeIsPython, notify]);
+
+  const handleFormatPython = useCallback(() => {
+    if (!activeTab || !activeIsPython) return;
+    const formatted = formatPythonSource(activeTab.content);
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.id === activeTab.id
+          ? { ...t, content: formatted, dirty: formatted !== t.savedContent }
+          : t
+      )
+    );
+    notify(`Formatted ${activeTab.title} (PEP 8)`);
+  }, [activeTab, activeIsPython, notify]);
 
   const launchJavaAction = useCallback(
     async (
@@ -1125,7 +1475,10 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Shift" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat) {
         const now = Date.now();
-        if (settings.ideMode === "idea" && now - lastShiftTapRef.current < 360) {
+        if (
+          (settings.ideMode === "idea" || settings.ideMode === "pycharm") &&
+          now - lastShiftTapRef.current < 360
+        ) {
           e.preventDefault();
           lastShiftTapRef.current = 0;
           if (workspacePath) {
@@ -1153,12 +1506,30 @@ export function App() {
         }
         return;
       }
+      if (e.altKey && e.key === "Insert" && settings.ideMode === "pycharm") {
+        e.preventDefault();
+        if (activeIsPython) {
+          setPyGenerateOpen(true);
+        } else {
+          setNewPyFileOpen(true);
+        }
+        return;
+      }
       if (e.shiftKey && e.key === "F10" && settings.ideMode === "idea") {
         e.preventDefault();
         handleRunSelected();
         return;
       }
-      if (e.shiftKey && e.key === "F6" && settings.ideMode === "idea") {
+      if (e.shiftKey && e.key === "F10" && settings.ideMode === "pycharm") {
+        e.preventDefault();
+        handleRunPythonSelected();
+        return;
+      }
+      if (
+        e.shiftKey &&
+        e.key === "F6" &&
+        (settings.ideMode === "idea" || settings.ideMode === "pycharm")
+      ) {
         e.preventDefault();
         handleRenameSymbol();
         return;
@@ -1171,16 +1542,29 @@ export function App() {
       if (e.key === "F9" && settings.ideMode === "idea") {
         e.preventDefault();
         void launchJavaAction("build", "build");
+      } else if (e.key === "F9" && settings.ideMode === "pycharm") {
+        e.preventDefault();
+        void launchPythonAction("build", "lint_ruff");
       } else if (e.altKey && key === "l" && settings.ideMode === "idea") {
         e.preventDefault();
         handleFormatJava();
+      } else if (e.altKey && key === "l" && settings.ideMode === "pycharm") {
+        e.preventDefault();
+        handleFormatPython();
       } else if (e.altKey && key === "o" && settings.ideMode === "idea") {
         e.preventDefault();
         handleOrganizeImports();
+      } else if (e.altKey && key === "o" && settings.ideMode === "pycharm") {
+        e.preventDefault();
+        handleOrganizePythonImports();
       } else if (key === "," && !e.shiftKey) {
         e.preventDefault();
         openSettingsTab();
-      } else if (e.shiftKey && key === "p" && settings.ideMode === "idea") {
+      } else if (
+        e.shiftKey &&
+        key === "p" &&
+        (settings.ideMode === "idea" || settings.ideMode === "pycharm")
+      ) {
         e.preventDefault();
         if (workspacePath) void refreshWorkspaceIndex();
         setSearchEverywhereOpen(true);
@@ -1330,6 +1714,7 @@ export function App() {
       settingsActive={activeTab?.kind === "settings"}
       guidesActive={activeTab?.kind === "guides"}
       ideaMode={settings.ideMode === "idea"}
+      pycharmMode={settings.ideMode === "pycharm"}
       language={settings.language}
       onSelectView={handleSelectSidebar}
       onToggleTerminal={() => {
@@ -1413,6 +1798,36 @@ export function App() {
             onOpenNewProject={() => setNewProjectModalOpen(true)}
           />
         )}
+        {sidebarView === "python" && (
+          <PythonEnvPanel
+            workspacePath={workspacePath}
+            pythonInfo={pythonInfo}
+            running={javaRunning}
+            language={settings.language}
+            onRefresh={() => void refreshPythonProject()}
+            onCreateVenv={() => void launchPythonAction("build", "create_venv")}
+            onInstallPackage={(pkg) =>
+              void launchPythonAction("build", "pip_install", pkg)
+            }
+            onUninstallPackage={(pkg) =>
+              void launchPythonAction("build", "pip_uninstall", pkg)
+            }
+            onInstallRequirements={(req) =>
+              void launchPythonAction("build", "pip_install_requirements", req)
+            }
+            onRunPipFreeze={() => void launchPythonAction("build", "pip_freeze")}
+            onRunLint={() => void launchPythonAction("build", "lint_ruff")}
+            onRunTarget={(kind, fp) =>
+              void launchPythonAction("run", kind === "test" ? "test" : "run_file", fp)
+            }
+            onOpenFile={(p, line) => void openFileTab(p, line)}
+            onOpenNewProject={() => setNewPyProjectOpen(true)}
+            onOpenConsole={() => {
+              setBottomPanelMode("terminal");
+              setBottomPanelOpen(true);
+            }}
+          />
+        )}
         {sidebarView === "ai" && (
           <AiPanel
             workspacePath={workspacePath}
@@ -1459,91 +1874,192 @@ export function App() {
     return parseJavaClassInfo(activeTab.content);
   }, [activeTab, activeIsJava]);
 
+  const parsedActivePythonInfo = useMemo(() => {
+    if (!activeTab || activeTab.kind !== "file" || !activeIsPython) return null;
+    return parsePythonFile(activeTab.content);
+  }, [activeTab, activeIsPython]);
+
   const searchEverywhereActions = useMemo(
-    () => [
-      {
-        id: "run-selected",
-        label: "Run Active Java Configuration",
-        shortcut: "Shift+F10",
-        run: handleRunSelected,
-      },
-      {
-        id: "build-project",
-        label: "Build Java Project (javac / Maven / Gradle)",
-        shortcut: "Ctrl+F9",
-        run: () => void launchJavaAction("build", "build"),
-      },
-      {
-        id: "run-tests",
-        label: "Run JUnit Tests",
-        run: () => void launchJavaAction("run", "test", null),
-      },
-      {
-        id: "new-java-project",
-        label: "New Java Project Wizard...",
-        run: () => setNewProjectModalOpen(true),
-      },
-      {
-        id: "new-java-class",
-        label: "New Java Class / Interface / Record...",
-        run: () => setNewClassModalOpen(true),
-      },
-      {
-        id: "generate-code",
-        label: "Generate Constructor / Getters / Setters / toString",
-        shortcut: "Alt+Insert",
-        run: () => {
-          if (activeIsJava) setGenerateModalOpen(true);
-          else notify("Open a .java file first.");
-        },
-      },
-      {
-        id: "organize-imports",
-        label: "Auto-Import & Optimize Java Imports",
-        shortcut: "Ctrl+Alt+O",
-        run: handleOrganizeImports,
-      },
-      {
-        id: "format-java",
-        label: "Reformat Java Code",
-        shortcut: "Ctrl+Alt+L",
-        run: handleFormatJava,
-      },
-      {
-        id: "rename-symbol",
-        label: "Rename Symbol in Current File",
-        shortcut: "Shift+F6",
-        run: handleRenameSymbol,
-      },
-      {
-        id: "toggle-mode",
-        label:
-          settings.ideMode === "idea"
-            ? "Switch to Standard IDE Mode"
-            : "Switch to IntelliJ IDEA Java Mode",
-        run: () => toggleIdeMode(),
-      },
-      {
-        id: "open-maven",
-        label: "Open Maven / Gradle / JDK Tool Window",
-        run: () => {
-          setSidebarView("maven");
-          setSidebarOpen(true);
-        },
-      },
-      {
-        id: "open-settings",
-        label: "Open IDE Settings",
-        shortcut: "Ctrl+,",
-        run: openSettingsTab,
-      },
-      {
-        id: "open-guides",
-        label: "Open IDE Guides",
-        shortcut: "F1",
-        run: openGuidesTab,
-      },
-    ],
+    () =>
+      settings.ideMode === "pycharm"
+        ? [
+            {
+              id: "py-run-selected",
+              label: "Run Active Python Configuration",
+              shortcut: "Shift+F10",
+              run: handleRunPythonSelected,
+            },
+            {
+              id: "py-run-tests",
+              label: "Run Pytest / Unittest Suite",
+              run: () => void launchPythonAction("run", "test", null),
+            },
+            {
+              id: "py-create-venv",
+              label: "Create Virtual Environment (.venv)",
+              run: () => void launchPythonAction("build", "create_venv"),
+            },
+            {
+              id: "py-lint",
+              label: "Run Ruff Lint / Syntax Check",
+              shortcut: "Ctrl+F9",
+              run: () => void launchPythonAction("build", "lint_ruff"),
+            },
+            {
+              id: "py-new-project",
+              label: "New Python Project Wizard...",
+              run: () => setNewPyProjectOpen(true),
+            },
+            {
+              id: "py-new-file",
+              label: "New Python File / Dataclass / Test...",
+              shortcut: "Alt+Insert",
+              run: () => setNewPyFileOpen(true),
+            },
+            {
+              id: "py-generate",
+              label: "Generate @dataclass / __init__ / __repr__ / pytest",
+              shortcut: "Alt+Insert",
+              run: () => {
+                if (activeIsPython) setPyGenerateOpen(true);
+                else notify("Open a .py file first.");
+              },
+            },
+            {
+              id: "py-organize-imports",
+              label: "Optimize Python Imports",
+              shortcut: "Ctrl+Alt+O",
+              run: handleOrganizePythonImports,
+            },
+            {
+              id: "py-format",
+              label: "Reformat Python File (PEP 8)",
+              shortcut: "Ctrl+Alt+L",
+              run: handleFormatPython,
+            },
+            {
+              id: "py-rename-symbol",
+              label: "Rename Symbol in Current File",
+              shortcut: "Shift+F6",
+              run: handleRenameSymbol,
+            },
+            {
+              id: "open-python-panel",
+              label: "Open Python Interpreter & Packages Tool Window",
+              run: () => {
+                setSidebarView("python");
+                setSidebarOpen(true);
+              },
+            },
+            {
+              id: "mode-standard",
+              label: "Switch to Standard IDE Mode",
+              run: () => toggleIdeMode("standard"),
+            },
+            {
+              id: "mode-idea",
+              label: "Switch to IntelliJ IDEA Java Mode",
+              run: () => toggleIdeMode("idea"),
+            },
+            {
+              id: "open-settings",
+              label: "Open IDE Settings",
+              shortcut: "Ctrl+,",
+              run: openSettingsTab,
+            },
+            {
+              id: "open-guides",
+              label: "Open IDE Guides",
+              shortcut: "F1",
+              run: openGuidesTab,
+            },
+          ]
+        : [
+            {
+              id: "run-selected",
+              label: "Run Active Java Configuration",
+              shortcut: "Shift+F10",
+              run: handleRunSelected,
+            },
+            {
+              id: "build-project",
+              label: "Build Java Project (javac / Maven / Gradle)",
+              shortcut: "Ctrl+F9",
+              run: () => void launchJavaAction("build", "build"),
+            },
+            {
+              id: "run-tests",
+              label: "Run JUnit Tests",
+              run: () => void launchJavaAction("run", "test", null),
+            },
+            {
+              id: "new-java-project",
+              label: "New Java Project Wizard...",
+              run: () => setNewProjectModalOpen(true),
+            },
+            {
+              id: "new-java-class",
+              label: "New Java Class / Interface / Record...",
+              run: () => setNewClassModalOpen(true),
+            },
+            {
+              id: "generate-code",
+              label: "Generate Constructor / Getters / Setters / toString",
+              shortcut: "Alt+Insert",
+              run: () => {
+                if (activeIsJava) setGenerateModalOpen(true);
+                else notify("Open a .java file first.");
+              },
+            },
+            {
+              id: "organize-imports",
+              label: "Auto-Import & Optimize Java Imports",
+              shortcut: "Ctrl+Alt+O",
+              run: handleOrganizeImports,
+            },
+            {
+              id: "format-java",
+              label: "Reformat Java Code",
+              shortcut: "Ctrl+Alt+L",
+              run: handleFormatJava,
+            },
+            {
+              id: "rename-symbol",
+              label: "Rename Symbol in Current File",
+              shortcut: "Shift+F6",
+              run: handleRenameSymbol,
+            },
+            {
+              id: "mode-standard",
+              label: "Switch to Standard IDE Mode",
+              run: () => toggleIdeMode("standard"),
+            },
+            {
+              id: "mode-pycharm",
+              label: "Switch to PyCharm Python Mode",
+              run: () => toggleIdeMode("pycharm"),
+            },
+            {
+              id: "open-maven",
+              label: "Open Maven / Gradle / JDK Tool Window",
+              run: () => {
+                setSidebarView("maven");
+                setSidebarOpen(true);
+              },
+            },
+            {
+              id: "open-settings",
+              label: "Open IDE Settings",
+              shortcut: "Ctrl+,",
+              run: openSettingsTab,
+            },
+            {
+              id: "open-guides",
+              label: "Open IDE Guides",
+              shortcut: "F1",
+              run: openGuidesTab,
+            },
+          ],
     [
       handleRunSelected,
       launchJavaAction,
@@ -1556,13 +2072,22 @@ export function App() {
       toggleIdeMode,
       openSettingsTab,
       openGuidesTab,
+      handleRunPythonSelected,
+      launchPythonAction,
+      activeIsPython,
+      handleOrganizePythonImports,
+      handleFormatPython,
     ]
   );
 
   return (
     <div
       className={`ide-shell ${hasWallpaper ? "has-wallpaper" : ""} ${
-        settings.ideMode === "idea" ? "idea-mode" : ""
+        settings.ideMode === "idea"
+          ? "idea-mode"
+          : settings.ideMode === "pycharm"
+          ? "pycharm-mode"
+          : ""
       } ${isMobileLayout ? "is-mobile" : ""}`}
     >
       {updateInfo?.updateAvailable && !dismissedUpdateBanner && (
@@ -1644,13 +2169,68 @@ export function App() {
             setSidebarView("ai");
             setSidebarOpen(true);
           }}
-          onToggleMode={() => toggleIdeMode()}
+          onSelectMode={(m) => toggleIdeMode(m)}
           onOpenProjects={() => void handleOpenFolder()}
-          onRunJava={handleRunSelected}
+          onRunJava={() => {
+            if (settings.ideMode === "pycharm") {
+              handleRunPythonSelected();
+            } else {
+              handleRunSelected();
+            }
+          }}
           onToggleTerminal={() => {
             setBottomPanelMode("terminal");
             setBottomPanelOpen((v) => !v);
           }}
+        />
+      )}
+      {settings.ideMode === "pycharm" && !isMobileLayout && (
+        <PyCharmToolbar
+          workspacePath={workspacePath}
+          pythonInfo={pythonInfo}
+          runConfigs={pythonRunConfigs}
+          selectedConfigId={selectedPyConfigId}
+          running={javaRunning}
+          gitBranch={gitStatus?.branch ?? ""}
+          isGitRepo={Boolean(gitStatus?.isRepo)}
+          activeIsPython={activeIsPython}
+          settings={settings}
+          onSelectConfig={setSelectedPyConfigId}
+          onRunSelected={handleRunPythonSelected}
+          onStopRun={() => void handleStopPythonOrJava()}
+          onRunTests={() => void launchPythonAction("run", "test", null)}
+          onLintWorkspace={() => void launchPythonAction("build", "lint_ruff")}
+          onCreateVenv={() => void launchPythonAction("build", "create_venv")}
+          onOpenSearchEverywhere={() => {
+            if (workspacePath) void refreshWorkspaceIndex();
+            setSearchEverywhereOpen(true);
+          }}
+          onOpenNewProject={() => setNewPyProjectOpen(true)}
+          onOpenNewPythonFile={() => setNewPyFileOpen(true)}
+          onOpenGenerate={() => setPyGenerateOpen(true)}
+          onOrganizeImports={handleOrganizePythonImports}
+          onFormatPython={handleFormatPython}
+          onOpenRename={handleRenameSymbol}
+          onOpenPythonPackages={() => {
+            setSidebarView("python");
+            setSidebarOpen(true);
+          }}
+          onOpenPythonConsole={() => {
+            setBottomPanelMode("terminal");
+            setBottomPanelOpen(true);
+          }}
+          onRefreshPython={() => void refreshPythonProject()}
+          onOpenGit={() => {
+            setSidebarView("git");
+            setSidebarOpen(true);
+            void refreshGit();
+          }}
+          onOpenAi={() => {
+            setSidebarView("ai");
+            setSidebarOpen(true);
+          }}
+          onOpenSettings={openSettingsTab}
+          onSwitchMode={(m) => toggleIdeMode(m)}
         />
       )}
       {settings.ideMode === "idea" && !isMobileLayout && (
@@ -1795,7 +2375,97 @@ export function App() {
 
             <div className="editor-stage">
               {!activeTab ? (
-                settings.ideMode === "idea" ? (
+                  settings.ideMode === "pycharm" ? (
+                    <div className="welcome-screen">
+                      <div className="idea-welcome-badge pycharm">
+                        <Code2 size={15} />
+                        <span>{ui.pycharmWelcomeBadge}</span>
+                      </div>
+                      <div className="welcome-logo">VELOX PYCHARM</div>
+                      <p className="welcome-subtitle">{ui.pycharmWelcomeSubtitle}</p>
+                      <div className="idea-env-strip">
+                        <span>Python: {pythonInfo?.pythonVersion || "—"}</span>
+                        <span>·</span>
+                        <span>{pythonInfo?.venvActive ? ".venv Active" : "Global Env"}</span>
+                        <span>·</span>
+                        <span>
+                          Packages: {pythonInfo?.packages.length ?? 0} · Tests:{" "}
+                          {pythonInfo?.testFiles.length ?? 0}
+                        </span>
+                      </div>
+                      <div className="welcome-actions">
+                        <button
+                          className="welcome-card"
+                          onClick={() => setNewPyProjectOpen(true)}
+                        >
+                          <Hammer size={18} />
+                          <div>
+                            <strong>{ui.pycharmNewProject}</strong>
+                            <span>Pure / FastAPI / Flask / Pytest</span>
+                          </div>
+                        </button>
+                        <button
+                          className="welcome-card"
+                          onClick={() => void handleOpenFolder()}
+                        >
+                          <FolderOpen size={18} />
+                          <div>
+                            <strong>{ui.pycharmOpenProject}</strong>
+                            <span>Ctrl+O</span>
+                          </div>
+                        </button>
+                        <button
+                          className="welcome-card"
+                          onClick={() => setNewPyFileOpen(true)}
+                        >
+                          <FilePlus2 size={18} />
+                          <div>
+                            <strong>{ui.pycharmNewFile}</strong>
+                            <span>Script / Dataclass / Pytest</span>
+                          </div>
+                        </button>
+                        <button
+                          className="welcome-card"
+                          onClick={() => {
+                            if (workspacePath) void refreshWorkspaceIndex();
+                            setSearchEverywhereOpen(true);
+                          }}
+                        >
+                          <Search size={18} />
+                          <div>
+                            <strong>{ui.ideaSearchEverywhere}</strong>
+                            <span>Shift+Shift</span>
+                          </div>
+                        </button>
+                        <button
+                          className="welcome-card"
+                          onClick={() => {
+                            setSidebarView("python");
+                            setSidebarOpen(true);
+                          }}
+                        >
+                          <Package size={18} />
+                          <div>
+                            <strong>{ui.pycharmPackagesTool}</strong>
+                            <span>pip / .venv / pytest</span>
+                          </div>
+                        </button>
+                        <button
+                          className="welcome-card"
+                          onClick={() => {
+                            setBottomPanelMode("terminal");
+                            setBottomPanelOpen(true);
+                          }}
+                        >
+                          <FlaskConical size={18} />
+                          <div>
+                            <strong>{ui.pycharmConsole}</strong>
+                            <span>Python REPL / Terminal</span>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  ) : settings.ideMode === "idea" ? (
                   <div className="welcome-screen">
                     <div className="idea-welcome-badge">
                       <Coffee size={15} />
@@ -2050,7 +2720,7 @@ export function App() {
             runLogs={runLogs}
             buildLogs={buildLogs}
             javaRunning={javaRunning}
-            onStopJavaRun={() => void handleStopJavaRun()}
+            onStopJavaRun={() => void handleStopPythonOrJava()}
             onClearJavaLogs={(kind) => {
               if (kind === "run") setRunLogs([]);
               else setBuildLogs([]);
@@ -2076,9 +2746,15 @@ export function App() {
 
       <MobileCodingBar
         visible={isMobileLayout && activeTab?.kind === "file"}
-        isJava={activeIsJava}
-        onOpenGenerate={() => setGenerateModalOpen(true)}
-        onFormatJava={handleFormatJava}
+        isJava={activeIsJava || activeIsPython}
+        onOpenGenerate={() => {
+          if (activeIsPython) setPyGenerateOpen(true);
+          else setGenerateModalOpen(true);
+        }}
+        onFormatJava={() => {
+          if (activeIsPython) handleFormatPython();
+          else handleFormatJava();
+        }}
       />
 
       {settings.showStatusBar && (
@@ -2099,7 +2775,7 @@ export function App() {
           updateAvailableVersion={
             updateInfo?.updateAvailable ? updateInfo.latestVersion : null
           }
-          onToggleMode={() => toggleIdeMode()}
+          onSelectMode={(m) => toggleIdeMode(m)}
           onToggleLanguage={() =>
             updateSettings({
               ...settings,
@@ -2158,6 +2834,26 @@ export function App() {
         classInfo={parsedActiveJavaClass}
         onClose={() => setGenerateModalOpen(false)}
         onGenerate={handleGenerateJavaCode}
+      />
+
+      <NewPythonProjectModal
+        open={newPyProjectOpen}
+        defaultParentDir={workspacePath ?? ""}
+        onClose={() => setNewPyProjectOpen(false)}
+        onCreate={(args) => void handleCreatePythonProject(args)}
+      />
+
+      <NewPythonFileModal
+        open={newPyFileOpen}
+        onClose={() => setNewPyFileOpen(false)}
+        onCreate={(args) => void handleCreatePythonFile(args)}
+      />
+
+      <PythonGenerateModal
+        open={pyGenerateOpen}
+        parsed={parsedActivePythonInfo}
+        onClose={() => setPyGenerateOpen(false)}
+        onGenerate={handleGeneratePythonCode}
       />
 
       <SearchEverywhereModal

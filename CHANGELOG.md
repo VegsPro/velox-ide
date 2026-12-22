@@ -4,6 +4,18 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.7] - 2026-12-22
+
+### Added
+- **PyCharm Python Mode (`src-tauri/src/python.rs`, `src/utils/pythonEngine.ts`, `src/components/PyCharmToolbar.tsx`, `src/components/PythonEnvPanel.tsx`, `src/components/PyCharmModals.tsx`):**
+  - Full JetBrains PyCharm workflow mode (`Standard IDE` / `IDEA Java` / `PyCharm Python`):
+    - **Rust Python Engine:** Auto-detects project `.venv` / `venv` or system Python 3, `pip`, `pytest`, `ruff`, `black`, and `pyright`; scans `pyproject.toml`, `requirements.txt`, FastAPI, Flask, Django `manage.py`, `__main__` entrypoints, and `test_*.py` suites.
+    - **New Python Project Wizard:** Pure Python, Package (`pyproject.toml` + `src/` + `pytest`), FastAPI (`uvicorn`), and Flask templates with optional automatic `.venv` creation.
+    - **Python Interpreter & Packages Tool Window (`sidebarView = "python"`):** One-click `.venv` creation, `pip install` search & quick packages, `pip install -r requirements.txt`, `pip freeze`, `pip uninstall`, Ruff/syntax lint, and 1-click Run buttons for every script & pytest target.
+    - **PyCharm Editor Intelligence:** `Alt+Insert` code generator (`@dataclass`, `__init__`, `__repr__ & __eq__`, `@property`, `pytest` test, `if __name__ == "__main__"`, Google Docstring, `try/except`), `Ctrl+Alt+O` Organize Imports (stdlib / 3rd-party / local), `Ctrl+Alt+L` PEP 8 Formatter, `Shift+F6` Rename Symbol, `Shift+Shift` Search Everywhere, and real-time static PEP 8 inspections (`E722`, `B006`, `E711`/`E712`).
+- **Status Bar Mode Popover Menu (`src/components/StatusBar.tsx`):**
+  - Clicking the IDE mode button in the Status Bar (`Обычный` / `IDEA Java` / `PyCharm`) now opens an interactive mode selector popup with descriptions and checkmark indicator for direct switching between all three modes.
+
 ## [0.4.6] - 2026-12-22
 
 ### Added

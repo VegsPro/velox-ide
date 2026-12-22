@@ -7,6 +7,7 @@ import type {
   JavaProjectInfo,
   LspServerInfo,
   McpServerSnapshot,
+  PythonProjectInfo,
   QuickFileItem,
   SearchMatch,
   UpdateCheckResult,
@@ -237,6 +238,40 @@ export const javaApi = {
     javaHomeOverride?: string | null;
   }) => invoke<string>("java_run_action", args),
   stopRun: (runId: string) => invoke<void>("java_stop_run", { runId }),
+};
+
+export const pythonApi = {
+  inspectProject: (workspacePath: string | null, pythonPathOverride?: string) =>
+    invoke<PythonProjectInfo>("python_inspect_project", {
+      workspacePath,
+      pythonPathOverride: pythonPathOverride || null,
+    }),
+  createProject: (args: {
+    parentDir: string;
+    projectName: string;
+    template: "pure" | "pytest" | "fastapi" | "flask";
+    createVenv: boolean;
+    pythonPathOverride?: string | null;
+  }) => invoke<string>("python_create_project", args),
+  runAction: (args: {
+    runId: string;
+    workspacePath: string;
+    actionKind:
+      | "run_file"
+      | "run_module"
+      | "test"
+      | "create_venv"
+      | "pip_install"
+      | "pip_install_requirements"
+      | "pip_uninstall"
+      | "pip_freeze"
+      | "lint_ruff"
+      | "format_black";
+    target?: string | null;
+    extraArgs?: string | null;
+    pythonPathOverride?: string | null;
+  }) => invoke<string>("python_run_action", args),
+  stopRun: (runId: string) => invoke<void>("python_stop_run", { runId }),
 };
 
 export const updaterApi = {

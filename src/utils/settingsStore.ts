@@ -7,6 +7,7 @@ export const DEFAULT_SETTINGS: VeloxSettings = {
   ideMode: "standard",
   language: "ru",
   javaHome: "",
+  pythonPath: "",
 
   theme: "velox-midnight",
   accentColor: "#3b82f6",

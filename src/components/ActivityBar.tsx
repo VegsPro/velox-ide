@@ -23,6 +23,7 @@ interface ActivityBarProps {
   settingsActive: boolean;
   guidesActive: boolean;
   ideaMode: boolean;
+  pycharmMode: boolean;
   language: UiLanguage;
   onSelectView: (view: SidebarView) => void;
   onToggleTerminal: () => void;
@@ -40,6 +41,7 @@ export function ActivityBar({
   settingsActive,
   guidesActive,
   ideaMode,
+  pycharmMode,
   language,
   onSelectView,
   onToggleTerminal,
@@ -93,6 +95,16 @@ export function ActivityBar({
             className={`activity-btn ${sidebarOpen && activeView === "maven" ? "active" : ""}`}
             onClick={() => onSelectView("maven")}
             title={s.mavenTooltip}
+          >
+            <Package size={20} strokeWidth={1.75} />
+          </button>
+        )}
+
+        {pycharmMode && (
+          <button
+            className={`activity-btn ${sidebarOpen && activeView === "python" ? "active" : ""}`}
+            onClick={() => onSelectView("python")}
+            title={s.pythonTooltip}
           >
             <Package size={20} strokeWidth={1.75} />
           </button>

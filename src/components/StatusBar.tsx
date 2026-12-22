@@ -1,7 +1,11 @@
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
   BookOpen,
+  Check,
+  ChevronUp,
+  Code2,
   Coffee,
   Download,
   GitBranch,
@@ -27,7 +31,7 @@ interface StatusBarProps {
   statusMessage: string | null;
   currentVersion: string;
   updateAvailableVersion: string | null;
-  onToggleMode: () => void;
+  onSelectMode: (mode: IdeMode) => void;
   onToggleLanguage: () => void;
   onInstallOrCheckUpdate: () => void;
   onToggleTerminal: () => void;
@@ -52,7 +56,7 @@ export function StatusBar({
   statusMessage,
   currentVersion,
   updateAvailableVersion,
-  onToggleMode,
+  onSelectMode,
   onToggleLanguage,
   onInstallOrCheckUpdate,
   onToggleTerminal,
@@ -62,6 +66,27 @@ export function StatusBar({
   onOpenGuides,
 }: StatusBarProps) {
   const s = getStrings(language);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const modeWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!modeMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (modeWrapRef.current && !modeWrapRef.current.contains(e.target as Node)) {
+        setModeMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModeMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [modeMenuOpen]);
+
   const folderName = workspacePath
     ? workspacePath.split("/").pop() || workspacePath
     : s.noWorkspace;
@@ -70,23 +95,83 @@ export function StatusBar({
     <footer className="status-bar">
       <div className="status-left">
         <span className="status-brand">VELOX</span>
-        <button
-          className={`status-mode-pill ${ideMode === "idea" ? "idea" : ""}`}
-          onClick={onToggleMode}
-          title="Переключить режим: Standard IDE / IntelliJ IDEA Java"
-        >
-          {ideMode === "idea" ? (
-            <>
-              <Coffee size={11} />
-              <span>{s.modeIdea}</span>
-            </>
-          ) : (
-            <>
-              <Layers size={11} />
-              <span>{s.modeStandard}</span>
-            </>
+        <div className="status-mode-wrap" ref={modeWrapRef}>
+          <button
+            className={`status-mode-pill ${
+              ideMode === "idea" ? "idea" : ideMode === "pycharm" ? "pycharm" : ""
+            }`}
+            onClick={() => setModeMenuOpen((v) => !v)}
+            title="Выбрать режим IDE: Обычный / IDEA / PyCharm"
+            aria-expanded={modeMenuOpen}
+          >
+            {ideMode === "idea" ? (
+              <>
+                <Coffee size={11} />
+                <span>{s.modeIdea}</span>
+              </>
+            ) : ideMode === "pycharm" ? (
+              <>
+                <Code2 size={11} />
+                <span>{s.modePycharm}</span>
+              </>
+            ) : (
+              <>
+                <Layers size={11} />
+                <span>{s.modeStandard}</span>
+              </>
+            )}
+            <ChevronUp size={10} style={{ opacity: 0.75 }} />
+          </button>
+
+          {modeMenuOpen && (
+            <div className="status-mode-menu" role="menu">
+              <button
+                className={`status-mode-option ${ideMode === "standard" ? "active" : ""}`}
+                onClick={() => {
+                  onSelectMode("standard");
+                  setModeMenuOpen(false);
+                }}
+              >
+                <Layers size={14} />
+                <div className="status-mode-option-text">
+                  <strong>{s.modeStandard}</strong>
+                  <span>{s.modeStandardDesc}</span>
+                </div>
+                {ideMode === "standard" && <Check size={13} className="status-mode-check" />}
+              </button>
+
+              <button
+                className={`status-mode-option ${ideMode === "idea" ? "active" : ""}`}
+                onClick={() => {
+                  onSelectMode("idea");
+                  setModeMenuOpen(false);
+                }}
+              >
+                <Coffee size={14} color="#fb923c" />
+                <div className="status-mode-option-text">
+                  <strong>{s.modeIdea}</strong>
+                  <span>{s.modeIdeaDesc}</span>
+                </div>
+                {ideMode === "idea" && <Check size={13} className="status-mode-check" />}
+              </button>
+
+              <button
+                className={`status-mode-option ${ideMode === "pycharm" ? "active" : ""}`}
+                onClick={() => {
+                  onSelectMode("pycharm");
+                  setModeMenuOpen(false);
+                }}
+              >
+                <Code2 size={14} color="#22c55e" />
+                <div className="status-mode-option-text">
+                  <strong>{s.modePycharm}</strong>
+                  <span>{s.modePycharmDesc}</span>
+                </div>
+                {ideMode === "pycharm" && <Check size={13} className="status-mode-check" />}
+              </button>
+            </div>
           )}
-        </button>
+        </div>
         <span className="status-item muted" title={workspacePath ?? ""}>
           {folderName}
         </span>

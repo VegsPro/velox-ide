@@ -4,6 +4,7 @@ mod git;
 mod java;
 mod lsp;
 mod mcp;
+mod python;
 mod settings;
 mod terminal;
 mod updater;
@@ -12,6 +13,7 @@ use ai::AiState;
 use java::JavaRunState;
 use lsp::LspState;
 use mcp::McpState;
+use python::PythonRunState;
 use terminal::PtyState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -23,6 +25,7 @@ pub fn run() {
         .manage(AiState::new())
         .manage(McpState::new())
         .manage(JavaRunState::new())
+        .manage(PythonRunState::new())
         .invoke_handler(tauri::generate_handler![
             fs_ops::list_directory,
             fs_ops::read_file_content,
@@ -70,6 +73,10 @@ pub fn run() {
             java::java_create_project,
             java::java_run_action,
             java::java_stop_run,
+            python::python_inspect_project,
+            python::python_create_project,
+            python::python_run_action,
+            python::python_stop_run,
             updater::updater_current_version,
             updater::updater_check_github,
             updater::updater_download_and_install,

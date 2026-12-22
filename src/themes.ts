@@ -769,6 +769,21 @@ export const CUSTOM_CSS_PRESETS: Array<{
   border: none !important;
   color: #cca700 !important;
 }
+.status-mode-pill.pycharm {
+  background: transparent !important;
+  border: none !important;
+  color: #4ec9b0 !important;
+}
+.status-mode-menu {
+  background: #252526 !important;
+  border: 1px solid #454545 !important;
+  border-radius: 4px !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55) !important;
+}
+.status-mode-option.active {
+  background: #04395e !important;
+  color: #ffffff !important;
+}
 .status-item {
   height: 22px !important;
   padding: 0 6px !important;

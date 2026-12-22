@@ -43,6 +43,7 @@ import type {
 } from "../types";
 import { getBuiltinCompletionsForFile } from "../utils/completions";
 import { computeJavaStaticInspections } from "../utils/javaEngine";
+import { computePythonStaticInspections } from "../utils/pythonEngine";
 import {
   createGhostTextExtension,
   setGhostTextEffect,
@@ -509,9 +510,12 @@ export function CodeEditor({
     }
 
     const doc = view.state.doc;
+    const lowerPath = filePath.toLowerCase();
     const mergedDiags =
-      settings.ideMode === "idea" && filePath.toLowerCase().endsWith(".java")
+      settings.ideMode === "idea" && lowerPath.endsWith(".java")
         ? [...diagnostics, ...computeJavaStaticInspections(filePath, doc.toString())]
+        : settings.ideMode === "pycharm" && lowerPath.endsWith(".py")
+        ? [...diagnostics, ...computePythonStaticInspections(filePath, doc.toString())]
         : diagnostics;
     const cmDiagnostics: Diagnostic[] = [];
     for (const d of mergedDiags) {

@@ -1020,6 +1020,7 @@ export function SettingsView({
                   >
                     <option value="standard">Standard IDE (VS Code style)</option>
                     <option value="idea">IDEA Java Mode (IntelliJ IDEA style)</option>
+                    <option value="pycharm">PyCharm Python Mode (JetBrains PyCharm style)</option>
                   </select>
                 </div>
 
@@ -1036,6 +1037,22 @@ export function SettingsView({
                     placeholder="Auto-detect JAVA_HOME / PATH"
                     value={settings.javaHome}
                     onChange={(e) => patch("javaHome", e.target.value)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Custom Python Interpreter (Optional)</div>
+                    <div className="setting-desc">
+                      Override python executable or .venv folder for PyCharm Mode. Leave empty to auto-detect workspace .venv or system Python 3.
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    className="setting-text-input"
+                    placeholder="Auto-detect .venv / python3"
+                    value={settings.pythonPath}
+                    onChange={(e) => patch("pythonPath", e.target.value)}
                   />
                 </div>
 

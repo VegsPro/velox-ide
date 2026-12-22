@@ -111,6 +111,12 @@ export function IdeaToolbar({
           >
             {s.modeIdea}
           </button>
+          <button
+            className={`mode-switch-btn ${settings.ideMode === "pycharm" ? "active pycharm" : ""}`}
+            onClick={() => onSwitchMode("pycharm")}
+          >
+            {s.modePycharm}
+          </button>
         </div>
 
         <button
