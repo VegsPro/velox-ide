@@ -2065,7 +2065,8 @@ button:disabled {
   transition: border-color 0.15s, background 0.15s;
 }
 
-.css-preset-card:hover {
+.css-preset-card:hover,
+.css-preset-card.active {
   background: var(--bg-hover);
   border-color: var(--accent);
 }

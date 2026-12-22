@@ -574,14 +574,32 @@ export function SettingsView({
                   {CUSTOM_CSS_PRESETS.map((preset) => (
                     <button
                       key={preset.id}
-                      className="css-preset-card"
-                      onClick={() =>
-                        onUpdateSettings({
-                          ...settings,
-                          customCssEnabled: true,
-                          customCss: preset.css,
-                        })
-                      }
+                      className={`css-preset-card ${
+                        settings.customCssEnabled && settings.customCss === preset.css
+                          ? "active"
+                          : ""
+                      }`}
+                      onClick={() => {
+                        if (preset.id === "vscode-dark-modern") {
+                          onUpdateSettings({
+                            ...settings,
+                            theme: "vscode-dark-modern",
+                            accentColor: "#0078d4",
+                            uiBorderRadius: 2,
+                            uiDensity: "compact",
+                            backgroundImage: "",
+                            panelBlur: 0,
+                            customCssEnabled: true,
+                            customCss: preset.css,
+                          });
+                        } else {
+                          onUpdateSettings({
+                            ...settings,
+                            customCssEnabled: true,
+                            customCss: preset.css,
+                          });
+                        }
+                      }}
                     >
                       <strong>{preset.label}</strong>
                       <span>{preset.description}</span>

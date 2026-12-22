@@ -4,6 +4,14 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.6] - 2026-12-22
+
+### Added
+- **VS Code Dark Modern (1:1) Custom CSS Preset & Theme (`src/themes.ts`, `src/types.ts`, `src/components/SettingsView.tsx`):**
+  - Added a pixel-accurate `VS Code Dark Modern (1:1)` preset to Settings -> Custom CSS Design Engine (`CUSTOM_CSS_PRESETS`) and matching `VS Code Dark Modern` syntax palette (`THEME_PRESETS`, `#569cd6`, `#ce9178`, `#4ec9b0`, `#dcdcaa`, `#9cdcfe`, `#6a9955`).
+  - Reproduces authentic VS Code Dark Modern chrome (`#181818` Activity Bar/Sidebar/Tab-strip/Terminal/Status Bar, `#1f1f1f` Editor & Active Tab, `#2b2b2b` `1px` dividers, `48px` flat Activity Bar with `#0078d4` 2px active left indicator, `35px` flat tabs with `#0078d4` top highlight, `22px` Explorer rows with `#04395e` selection, `22px` Status Bar with `#0078d4` corner block, clean Start page without neon glow/rounded hero cards, flat `10px` scrollbars, and `2px` native controls/inputs).
+  - Selecting the preset automatically disables wallpaper glass blur and applies the Dark Modern palette, accent (`#0078d4`), and compact density.
+
 ## [0.4.5] - 2026-12-22
 
 ### Fixed

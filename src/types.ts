@@ -119,6 +119,7 @@ export interface TerminalTab {
 
 export type ThemeId =
   | "velox-midnight"
+  | "vscode-dark-modern"
   | "obsidian-noir"
   | "nord-frost"
   | "monokai-pro"

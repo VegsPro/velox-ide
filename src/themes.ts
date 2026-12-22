@@ -217,6 +217,36 @@ export const THEME_PRESETS: Record<ThemeId, ThemePalette> = {
       property: "#be185d",
     },
   },
+  "vscode-dark-modern": {
+    id: "vscode-dark-modern",
+    name: "VS Code Dark Modern",
+    isDark: true,
+    bgRoot: "#181818",
+    bgPanel: "#181818",
+    bgEditor: "#1f1f1f",
+    bgElevated: "#252526",
+    bgHover: "#2a2d2e",
+    bgActive: "#04395e",
+    border: "#2b2b2b",
+    borderStrong: "#3c3c3c",
+    textPrimary: "#cccccc",
+    textSecondary: "#9d9d9d",
+    textMuted: "#6e7681",
+    gutterText: "#6e7681",
+    activeLineBg: "#262626",
+    selectionBg: "#264f78",
+    syntax: {
+      keyword: "#569cd6",
+      string: "#ce9178",
+      number: "#b5cea8",
+      comment: "#6a9955",
+      func: "#dcdcaa",
+      type: "#4ec9b0",
+      variable: "#9cdcfe",
+      operator: "#d4d4d4",
+      property: "#9cdcfe",
+    },
+  },
 };
 
 export function createCodeMirrorThemeExtension(settings: VeloxSettings): Extension[] {
@@ -375,6 +405,463 @@ export const CUSTOM_CSS_PRESETS: Array<{
   description: string;
   css: string;
 }> = [
+  {
+    id: "vscode-dark-modern",
+    label: "VS Code Dark Modern (1:1)",
+    description: "Pixel-accurate Visual Studio Code Dark Modern chrome: #181818/#1f1f1f surfaces, flat 35px tabs, 22px status bar, 48px activity bar, zero glass/glow.",
+    css: `/* Visual Studio Code — Dark Modern (1:1 Replica) */
+:root {
+  --bg-root: #181818 !important;
+  --bg-panel: #181818 !important;
+  --bg-editor: #1f1f1f !important;
+  --bg-elevated: #252526 !important;
+  --bg-hover: #2a2d2e !important;
+  --bg-active: #04395e !important;
+  --border: #2b2b2b !important;
+  --border-strong: #3c3c3c !important;
+  --text-primary: #cccccc !important;
+  --text-secondary: #9d9d9d !important;
+  --text-muted: #6e7681 !important;
+  --accent: #0078d4 !important;
+  --accent-hover: #026ec1 !important;
+  --ui-radius: 2px !important;
+  --panel-backdrop: none !important;
+  --tree-row-height: 22px !important;
+  --font-ui: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif !important;
+  --ui-font-size: 13px !important;
+}
+
+.ide-wallpaper-layer {
+  display: none !important;
+}
+
+.ide-shell,
+.ide-shell.has-wallpaper {
+  background: #181818 !important;
+  color: #cccccc !important;
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
+
+.sidebar,
+.workspace-column,
+.terminal-panel,
+.status-bar,
+.quick-open-modal,
+.idea-toolbar {
+  backdrop-filter: none !important;
+}
+
+/* Flat VS Code Scrollbars */
+::-webkit-scrollbar {
+  width: 10px !important;
+  height: 10px !important;
+}
+::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(121, 121, 121, 0.38) !important;
+  border-radius: 0 !important;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(121, 121, 121, 0.65) !important;
+}
+
+/* Activity Bar (48px flat VS Code rail) */
+.activity-bar {
+  width: 48px !important;
+  padding: 0 !important;
+  background: #181818 !important;
+  border-left: none !important;
+  border-right: 1px solid #2b2b2b !important;
+}
+.activity-group {
+  gap: 0 !important;
+  width: 100% !important;
+}
+.activity-btn {
+  width: 48px !important;
+  height: 48px !important;
+  border-radius: 0 !important;
+  color: #868686 !important;
+  background: transparent !important;
+}
+.activity-btn:hover {
+  color: #ffffff !important;
+  background: transparent !important;
+}
+.activity-btn.active {
+  color: #ffffff !important;
+  background: transparent !important;
+}
+.activity-btn.active::before {
+  left: 0 !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  width: 2px !important;
+  border-radius: 0 !important;
+  background: #0078d4 !important;
+}
+.activity-badge {
+  right: 6px !important;
+  bottom: 7px !important;
+  min-width: 16px !important;
+  height: 16px !important;
+  font-size: 9px !important;
+  background: #0078d4 !important;
+}
+
+/* Sidebar & Explorer Tree */
+.sidebar {
+  background: #181818 !important;
+  border-right: 1px solid #2b2b2b !important;
+}
+.sidebar-header {
+  height: 35px !important;
+  padding: 0 8px 0 20px !important;
+  background: #181818 !important;
+  border-bottom: none !important;
+}
+.sidebar-title {
+  font-size: 11px !important;
+  font-weight: 400 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.04em !important;
+  color: #bbbbbb !important;
+}
+.tree-row {
+  height: 22px !important;
+  font-size: 13px !important;
+  border-radius: 0 !important;
+}
+.tree-row:hover {
+  background: #2a2d2e !important;
+}
+.tree-row.active {
+  background: #04395e !important;
+  color: #ffffff !important;
+  outline: 1px solid #0078d4 !important;
+  outline-offset: -1px !important;
+}
+
+/* Splitters */
+.resizer-vertical,
+.resizer-horizontal {
+  background: transparent !important;
+}
+.resizer-vertical:hover,
+.resizer-horizontal:hover {
+  background: #0078d4 !important;
+}
+
+/* Editor Tabs & Breadcrumbs */
+.workspace-column,
+.editor-area,
+.editor-stage,
+.settings-page,
+.guides-page,
+.diff-viewer {
+  background: #1f1f1f !important;
+}
+.editor-tabs {
+  height: 35px !important;
+  background: #181818 !important;
+  border-bottom: 1px solid #2b2b2b !important;
+}
+.editor-tab {
+  height: 35px !important;
+  min-width: 116px;
+  padding: 0 8px 0 12px !important;
+  background: #181818 !important;
+  border-right: 1px solid #2b2b2b !important;
+  border-radius: 0 !important;
+  color: #9d9d9d !important;
+  font-size: 13px !important;
+}
+.editor-tab:hover {
+  background: #1f1f1f !important;
+}
+.editor-tab.active {
+  background: #1f1f1f !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 1px 0 #0078d4 !important;
+}
+.breadcrumbs-bar {
+  height: 22px !important;
+  padding: 0 16px !important;
+  background: #1f1f1f !important;
+  border-bottom: none !important;
+  font-size: 12px !important;
+  color: #a9a9a9 !important;
+}
+
+/* CodeMirror Surface & Gutters */
+.codemirror-host .cm-editor {
+  background: #1f1f1f !important;
+}
+.codemirror-host .cm-gutters {
+  background: #1f1f1f !important;
+  border-right: none !important;
+  color: #6e7681 !important;
+  padding-right: 6px !important;
+}
+.codemirror-host .cm-activeLineGutter {
+  background: #1f1f1f !important;
+  color: #cccccc !important;
+}
+.codemirror-host .cm-activeLine {
+  background: transparent !important;
+  box-shadow: inset 0 1px 0 #282828, inset 0 -1px 0 #282828 !important;
+}
+
+/* Clean VS Code Start Screen (Zero AI Hero Styling) */
+.welcome-screen {
+  background: #1f1f1f !important;
+  align-items: flex-start !important;
+  text-align: left !important;
+  padding: 44px 56px !important;
+  max-width: 720px;
+  margin: 0 auto;
+}
+.ide-shell.is-mobile .welcome-screen {
+  padding: 24px 18px !important;
+}
+.welcome-logo {
+  font-size: 28px !important;
+  font-weight: 400 !important;
+  letter-spacing: normal !important;
+  text-shadow: none !important;
+  color: #cccccc !important;
+}
+.welcome-subtitle {
+  margin: 4px 0 26px !important;
+  font-size: 16px !important;
+  color: #9d9d9d !important;
+}
+.welcome-actions {
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  max-width: 440px !important;
+}
+.welcome-card {
+  width: auto !important;
+  padding: 4px 6px !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 2px !important;
+  box-shadow: none !important;
+  transform: none !important;
+  gap: 8px !important;
+}
+.welcome-card svg {
+  color: #3794ff !important;
+  width: 16px !important;
+  height: 16px !important;
+}
+.welcome-card div {
+  flex-direction: row !important;
+  align-items: baseline !important;
+  gap: 10px !important;
+}
+.welcome-card strong {
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  color: #3794ff !important;
+}
+.welcome-card span {
+  font-size: 12px !important;
+  color: #7a7a7a !important;
+}
+.welcome-card:hover {
+  background: transparent !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+.welcome-card:hover strong {
+  text-decoration: underline !important;
+  color: #4daafc !important;
+}
+
+/* Terminal & Bottom Panel */
+.terminal-panel {
+  background: #181818 !important;
+  border-top: 1px solid #2b2b2b !important;
+}
+.terminal-header {
+  height: 35px !important;
+  background: #181818 !important;
+  border-bottom: none !important;
+  padding: 0 12px !important;
+}
+.panel-mode-tab {
+  height: 35px !important;
+  padding: 0 8px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  text-transform: uppercase !important;
+  font-size: 11px !important;
+  letter-spacing: 0.04em !important;
+  color: #9d9d9d !important;
+  border-bottom: 1px solid transparent !important;
+}
+.panel-mode-tab:hover {
+  color: #ffffff !important;
+}
+.panel-mode-tab.active {
+  background: transparent !important;
+  color: #ffffff !important;
+  border-bottom: 1px solid #0078d4 !important;
+}
+.terminal-tab {
+  height: 24px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #9d9d9d !important;
+}
+.terminal-tab.active {
+  background: #2a2d2e !important;
+  color: #ffffff !important;
+}
+.terminal-body {
+  background: #181818 !important;
+}
+
+/* Status Bar (22px VS Code Bar + Blue Remote Indicator Corner) */
+.status-bar {
+  height: 22px !important;
+  background: #181818 !important;
+  border-top: 1px solid #2b2b2b !important;
+  padding: 0 8px 0 0 !important;
+  font-size: 12px !important;
+  color: #cccccc !important;
+}
+.status-left,
+.status-right {
+  gap: 2px !important;
+  height: 100% !important;
+}
+.status-brand {
+  height: 22px !important;
+  padding: 0 10px !important;
+  margin-right: 4px !important;
+  background: #0078d4 !important;
+  color: #ffffff !important;
+  font-weight: 500 !important;
+  letter-spacing: normal !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  font-size: 12px !important;
+}
+.status-mode-pill {
+  height: 22px !important;
+  border-radius: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  padding: 0 8px !important;
+  font-weight: 400 !important;
+  font-size: 12px !important;
+  color: #cccccc !important;
+}
+.status-mode-pill.idea {
+  background: transparent !important;
+  border: none !important;
+  color: #cca700 !important;
+}
+.status-item {
+  height: 22px !important;
+  padding: 0 6px !important;
+  border-radius: 0 !important;
+  font-size: 12px !important;
+}
+.status-mode-pill:hover,
+.status-item.clickable:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
+}
+.status-update-pill {
+  border-radius: 2px !important;
+  height: 18px !important;
+  font-size: 11px !important;
+}
+
+/* Native-style Controls, Settings & Command Palette */
+.primary-btn {
+  background: #0078d4 !important;
+  border: 1px solid #0078d4 !important;
+  border-radius: 2px !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  padding: 5px 12px !important;
+}
+.primary-btn:hover:not(:disabled) {
+  background: #026ec1 !important;
+  filter: none !important;
+}
+.secondary-btn {
+  background: #313131 !important;
+  border: 1px solid #3c3c3c !important;
+  border-radius: 2px !important;
+  color: #cccccc !important;
+  font-size: 13px !important;
+  padding: 4px 12px !important;
+}
+.secondary-btn:hover:not(:disabled) {
+  background: #3c3c3c !important;
+}
+.select-input,
+.setting-text-input,
+.setting-number-input,
+.json-settings-editor,
+.quick-open-input {
+  background: #313131 !important;
+  border: 1px solid #3c3c3c !important;
+  border-radius: 2px !important;
+  color: #cccccc !important;
+}
+.select-input:focus,
+.setting-text-input:focus,
+.setting-number-input:focus,
+.json-settings-editor:focus {
+  border-color: #0078d4 !important;
+}
+.settings-nav-item {
+  border-radius: 0 !important;
+  padding: 6px 12px !important;
+  font-size: 13px !important;
+}
+.settings-nav-item.active {
+  background: #04395e !important;
+  color: #ffffff !important;
+  box-shadow: inset 2px 0 0 #0078d4 !important;
+}
+.css-preset-card,
+.theme-card,
+.wallpaper-card,
+.css-cheatsheet {
+  border-radius: 2px !important;
+  background: #252526 !important;
+  border-color: #313131 !important;
+  box-shadow: none !important;
+}
+.theme-card.selected {
+  border-color: #0078d4 !important;
+  box-shadow: none !important;
+}
+.quick-open-modal {
+  background: #252526 !important;
+  border: 1px solid #454545 !important;
+  border-radius: 4px !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55) !important;
+}
+.quick-open-item.selected,
+.quick-open-item:hover {
+  background: #04395e !important;
+  color: #ffffff !important;
+  border-radius: 2px !important;
+}`,
+  },
   {
     id: "cyberpunk",
     label: "Cyberpunk Neon",
