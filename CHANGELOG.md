@@ -4,6 +4,16 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.5] - 2026-12-22
+
+### Fixed
+- **Windows Auto-Updater (`src-tauri/src/updater.rs`):**
+  - Replaced inline `cmd /C` nested-quote command string (which caused `Windows не удается найти "\\"` on update launch) with an explicit `%TEMP%\velox-ide-updates\apply-update.cmd` batch launcher script (`ping` delay + clean `start ""` execution).
+- **Android 15+ System Bars, Keyboard & Landscape Layout (`.github/workflows/build.yml`, `src/styles.css`):**
+  - Added native `WindowInsetsCompat` (`systemBars | displayCutout | ime`) padding in Android `MainActivity.kt` with `#0c0f17` dark system bar colors so Android 15's status bar, camera cutout, bottom gesture bar, and soft keyboard never overlap IDE UI in Portrait or Landscape.
+  - Made `.editor-stage` / `.welcome-screen` properly scrollable (`overflow: auto`, `flex-start` on mobile) so Landscape mode never clips the title behind the header or overlaps cards onto the bottom status bar.
+  - Fixed `.status-mode-pill` line wrapping (`white-space: nowrap; flex-shrink: 0`) and compacted `.status-bar` on mobile screens (`RU`, `Ln/Col`, `v0.4.5`, `⚙`).
+
 ## [0.4.4] - 2026-12-22
 
 ### Added

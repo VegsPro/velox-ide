@@ -245,13 +245,20 @@ pub async fn updater_download_and_install(
     {
         let path_str = installer_path.to_string_lossy().to_string();
         let lower = path_str.to_lowercase();
-        let script = if lower.ends_with(".msi") {
-            format!("ping 127.0.0.1 -n 3 > nul & start \"\" msiexec /i \"{path_str}\"")
+        let launch_line = if lower.ends_with(".msi") {
+            format!("start \"\" msiexec /i \"{path_str}\"")
         } else {
-            format!("ping 127.0.0.1 -n 3 > nul & start \"\" \"{path_str}\"")
+            format!("start \"\" \"{path_str}\"")
         };
+        let bat_path = update_dir.join("apply-update.cmd");
+        let bat_contents = format!(
+            "@echo off\r\nping 127.0.0.1 -n 3 > nul\r\n{launch_line}\r\n"
+        );
+        fs::write(&bat_path, bat_contents.as_bytes())
+            .map_err(|e| format!("Failed writing updater launcher script: {e}"))?;
+
         let mut cmd = Command::new("cmd");
-        cmd.args(["/C", &script]);
+        cmd.args(["/C", &bat_path.to_string_lossy().to_string()]);
         cmd.creation_flags(0x0800_0000);
         cmd.spawn()
             .map_err(|e| format!("Failed to launch Windows installer: {e}"))?;
