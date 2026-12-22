@@ -1,22 +1,39 @@
 use std::fs;
 use std::path::PathBuf;
+use tauri::{AppHandle, Manager};
 
-fn settings_file_path() -> Result<PathBuf, String> {
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .ok_or_else(|| "Could not determine user home directory".to_string())?;
-    Ok(PathBuf::from(home).join(".velox-ide").join("settings.json"))
+fn settings_file_path(app: &AppHandle) -> Result<PathBuf, String> {
+    #[cfg(target_os = "android")]
+    {
+        let dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| format!("Failed resolving Android app_data_dir: {e}"))?;
+        return Ok(dir.join("settings.json"));
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+            return Ok(PathBuf::from(home).join(".velox-ide").join("settings.json"));
+        }
+        let dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| format!("Could not determine settings directory: {e}"))?;
+        Ok(dir.join("settings.json"))
+    }
 }
 
 #[tauri::command]
-pub fn get_settings_path() -> Result<String, String> {
-    let path = settings_file_path()?;
+pub fn get_settings_path(app: AppHandle) -> Result<String, String> {
+    let path = settings_file_path(&app)?;
     Ok(path.to_string_lossy().replace('\\', "/"))
 }
 
 #[tauri::command]
-pub fn load_settings_json() -> Result<Option<String>, String> {
-    let path = settings_file_path()?;
+pub fn load_settings_json(app: AppHandle) -> Result<Option<String>, String> {
+    let path = settings_file_path(&app)?;
     if !path.exists() {
         return Ok(None);
     }
@@ -26,8 +43,8 @@ pub fn load_settings_json() -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-pub fn save_settings_json(json: String) -> Result<(), String> {
-    let path = settings_file_path()?;
+pub fn save_settings_json(app: AppHandle, json: String) -> Result<(), String> {
+    let path = settings_file_path(&app)?;
     if let Some(parent) = path.parent() {
         if !parent.exists() {
             fs::create_dir_all(parent)

@@ -14,6 +14,8 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  redo,
+  undo,
 } from "@codemirror/commands";
 import {
   bracketMatching,
@@ -369,6 +371,55 @@ export function CodeEditor({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabId]);
+
+  useEffect(() => {
+    const onInsert = (ev: Event) => {
+      const view = viewRef.current;
+      if (!view) return;
+      const detail = (
+        ev as CustomEvent<{ kind: "text" | "undo" | "redo" | "tab"; value?: string }>
+      ).detail;
+      if (!detail) return;
+      if (detail.kind === "undo") {
+        undo(view);
+        view.focus();
+        return;
+      }
+      if (detail.kind === "redo") {
+        redo(view);
+        view.focus();
+        return;
+      }
+      const insertText =
+        detail.kind === "tab"
+          ? " ".repeat(settingsRef.current.editorTabSize || 2)
+          : detail.value ?? "";
+      if (!insertText) return;
+      const sel = view.state.selection.main;
+      const pairMap: Record<string, string> = {
+        "{": "}",
+        "(": ")",
+        "[": "]",
+        '"': '"',
+        "'": "'",
+      };
+      const close = pairMap[insertText];
+      if (close && sel.empty) {
+        view.dispatch({
+          changes: { from: sel.from, to: sel.to, insert: `${insertText}${close}` },
+          selection: { anchor: sel.from + 1 },
+        });
+      } else {
+        view.dispatch({
+          changes: { from: sel.from, to: sel.to, insert: insertText },
+          selection: { anchor: sel.from + insertText.length },
+        });
+      }
+      view.focus();
+    };
+    window.addEventListener("velox-editor-insert", onInsert);
+    return () => window.removeEventListener("velox-editor-insert", onInsert);
+  }, []);
 
   // Connect LSP server for this file when enabled
   useEffect(() => {

@@ -2,6 +2,7 @@ use ignore::WalkBuilder;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -343,4 +344,82 @@ pub fn read_image_data_url(file_path: String) -> Result<String, String> {
     };
     let encoded = encode_base64(&bytes);
     Ok(format!("data:{mime};base64,{encoded}"))
+}
+
+fn mobile_projects_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Cannot resolve app_data_dir: {e}"))?;
+    let root = base.join("projects");
+    if !root.exists() {
+        fs::create_dir_all(&root).map_err(|e| format!("Cannot create projects dir: {e}"))?;
+    }
+    Ok(root)
+}
+
+#[tauri::command]
+pub fn is_mobile_platform() -> bool {
+    cfg!(target_os = "android")
+}
+
+#[tauri::command]
+pub fn get_mobile_projects_root(app: AppHandle) -> Result<String, String> {
+    let root = mobile_projects_dir(&app)?;
+    let has_any = fs::read_dir(&root)
+        .map(|mut it| it.next().is_some())
+        .unwrap_or(false);
+
+    if !has_any {
+        let starter = root.join("VeloxStarter");
+        let src_dir = starter.join("src").join("com").join("example");
+        let _ = fs::create_dir_all(&src_dir);
+        let _ = fs::write(
+            src_dir.join("Main.java"),
+            r#"package com.example;
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("Привет из Velox IDE на Android 15!");
+    }
+}
+"#,
+        );
+        let _ = fs::write(
+            starter.join("README.md"),
+            "# VeloxStarter (Android)\n\nРабочее пространство хранится во внутренней памяти приложения и полностью доступно для редактирования, поиска, ИИ-агента и терминала.\n",
+        );
+        return Ok(normalize_path(&starter));
+    }
+
+    // Return first existing project directory if available, else projects root
+    if let Ok(entries) = fs::read_dir(&root) {
+        for entry in entries.flatten() {
+            if entry.path().is_dir() {
+                return Ok(normalize_path(&entry.path()));
+            }
+        }
+    }
+    Ok(normalize_path(&root))
+}
+
+#[tauri::command]
+pub fn list_mobile_projects(app: AppHandle) -> Result<Vec<FileEntry>, String> {
+    let root = mobile_projects_dir(&app)?;
+    let _ = get_mobile_projects_root(app)?;
+    list_directory(normalize_path(&root))
+}
+
+#[tauri::command]
+pub fn create_mobile_project(app: AppHandle, name: String) -> Result<String, String> {
+    let clean = name
+        .trim()
+        .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+    if clean.is_empty() {
+        return Err("Имя проекта не может быть пустым".to_string());
+    }
+    let root = mobile_projects_dir(&app)?;
+    let target = root.join(&clean);
+    fs::create_dir_all(&target).map_err(|e| format!("Failed creating project: {e}"))?;
+    Ok(normalize_path(&target))
 }

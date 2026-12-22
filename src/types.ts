@@ -269,6 +269,7 @@ export interface UpdateCheckResult {
   currentVersion: string;
   latestVersion: string;
   updateAvailable: boolean;
+  platform?: string;
   releaseName: string;
   notes: string;
   htmlUrl: string;

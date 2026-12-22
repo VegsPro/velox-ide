@@ -86,3 +86,122 @@ jobs:
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/appimage/*.AppImage
           generate_release_notes: true
+
+  android:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read app version
+        id: ver
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK (API 35 / Android 15)
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 15 SDK, Build-Tools & NDK r27
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using SDK_DIR=$SDK_DIR"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK_DIR/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install Rust stable + aarch64-linux-android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Initialize Tauri Android project & configure Android 15 (API 35)
+        run: |
+          npx tauri android init --ci --skip-targets-install
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          gradle_path = Path("src-tauri/gen/android/app/build.gradle.kts")
+          txt = gradle_path.read_text(encoding="utf-8")
+          txt = re.sub(r"compileSdk\s*=\s*\d+", "compileSdk = 35", txt)
+          txt = re.sub(r"targetSdk\s*=\s*\d+", "targetSdk = 35", txt)
+          txt = re.sub(r"minSdk\s*=\s*\d+", "minSdk = 26", txt)
+          gradle_path.write_text(txt, encoding="utf-8")
+          print("Patched build.gradle.kts:")
+          for line in txt.splitlines():
+              if any(k in line for k in ("compileSdk", "targetSdk", "minSdk")):
+                  print(" ", line)
+
+          manifest_path = Path("src-tauri/gen/android/app/src/main/AndroidManifest.xml")
+          m = manifest_path.read_text(encoding="utf-8")
+          if 'android:usesCleartextTraffic' not in m:
+              m = m.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          if 'android:windowSoftInputMode' not in m:
+              m = m.replace("<activity", '<activity android:windowSoftInputMode="adjustResize"', 1)
+          else:
+              m = re.sub(r'android:windowSoftInputMode="[^"]*"', 'android:windowSoftInputMode="adjustResize"', m)
+          manifest_path.write_text(m, encoding="utf-8")
+          PY
+
+      - name: Build Android 15 APK (arm64)
+        run: npx tauri android build --apk --target aarch64 --ci
+
+      - name: Zipalign & Sign Release APK
+        run: |
+          mkdir -p dist-android
+          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          echo "Found APK: $RAW_APK"
+          keytool -genkey -v -keystore /tmp/velox-release.jks -alias velox \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass veloxide -keypass veloxide \
+            -dname "CN=Velox IDE, OU=Mobile, O=Velox, L=Dev, S=Dev, C=US"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$RAW_APK" /tmp/velox-aligned.apk
+          OUT_APK="dist-android/Velox.IDE_${{ steps.ver.outputs.version }}_android15-arm64.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks /tmp/velox-release.jks \
+            --ks-pass pass:veloxide \
+            --key-pass pass:veloxide \
+            --ks-key-alias velox \
+            --out "$OUT_APK" /tmp/velox-aligned.apk
+          ls -lh "$OUT_APK"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: velox-ide-android15-apk
+          path: dist-android/*.apk
+
+      - name: Publish Android APK to GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          files: dist-android/*.apk
+          generate_release_notes: true

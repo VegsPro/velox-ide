@@ -73,6 +73,11 @@ export const fsApi = {
     }),
   readImageDataUrl: (filePath: string) =>
     invoke<string>("read_image_data_url", { filePath }),
+  isMobilePlatform: () => invoke<boolean>("is_mobile_platform"),
+  getMobileProjectsRoot: () => invoke<string>("get_mobile_projects_root"),
+  listMobileProjects: () => invoke<FileEntry[]>("list_mobile_projects"),
+  createMobileProject: (name: string) =>
+    invoke<string>("create_mobile_project", { name }),
 };
 
 export const ptyApi = {

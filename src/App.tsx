@@ -33,6 +33,11 @@ import {
 import { IdeaToolbar } from "./components/IdeaToolbar";
 import { MavenGradlePanel } from "./components/MavenGradlePanel";
 import { McpPanel } from "./components/McpPanel";
+import {
+  MobileCodingBar,
+  MobileHeader,
+  MobileProjectsModal,
+} from "./components/MobileToolbar";
 import { OutlinePanel } from "./components/OutlinePanel";
 import { QuickOpenModal } from "./components/QuickOpenModal";
 import { SearchPanel } from "./components/SearchPanel";
@@ -158,6 +163,13 @@ export function App() {
   const [updateProgress, setUpdateProgress] = useState<UpdaterProgressEvent | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
+
+  const [isAndroidNative, setIsAndroidNative] = useState(false);
+  const [isNarrowScreen, setIsNarrowScreen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth <= 820 : false
+  );
+  const [mobileProjectsOpen, setMobileProjectsOpen] = useState(false);
+  const isMobileLayout = isAndroidNative || isNarrowScreen;
 
   const toastTimerRef = useRef<number | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
@@ -303,6 +315,27 @@ export function App() {
       .then((v) => setCurrentVersion(v))
       .catch(() => {});
 
+    void fsApi
+      .isMobilePlatform()
+      .then((android) => {
+        setIsAndroidNative(android);
+        if (android) {
+          setSidebarOpen(false);
+          if (!localStorage.getItem("velox.lastWorkspace")) {
+            void fsApi
+              .getMobileProjectsRoot()
+              .then((root) => setWorkspacePath(root))
+              .catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
+
+    const mq = window.matchMedia("(max-width: 820px)");
+    const onResize = () => setIsNarrowScreen(mq.matches);
+    onResize();
+    mq.addEventListener("change", onResize);
+
     void loadPersistedSettings().then((loaded) => {
       setSettings(loaded);
       applyThemeToDocument(loaded);
@@ -314,6 +347,7 @@ export function App() {
 
     return () => {
       unlistenProg?.();
+      mq.removeEventListener("change", onResize);
     };
   }, [checkForUpdates]);
 
@@ -479,7 +513,7 @@ export function App() {
     void refreshWorkspaceIndex();
   }, [workspacePath, refreshGit, refreshWorkspaceIndex]);
 
-  const handleOpenFolder = useCallback(async () => {
+  const openSystemFolderPicker = useCallback(async () => {
     try {
       const chosen = await pickWorkspaceFolder();
       if (chosen) {
@@ -487,14 +521,22 @@ export function App() {
         setTabs((prev) => prev.filter((t) => t.kind === "settings"));
         setActiveTabId(null);
         setDiagnosticsByFile({});
-        setSidebarOpen(true);
+        setSidebarOpen(!isMobileLayout);
         setSidebarView("explorer");
         setRefreshToken((t) => t + 1);
       }
     } catch (err) {
       notify(String(err));
     }
-  }, [notify]);
+  }, [notify, isMobileLayout]);
+
+  const handleOpenFolder = useCallback(async () => {
+    if (isAndroidNative) {
+      setMobileProjectsOpen(true);
+      return;
+    }
+    await openSystemFolderPicker();
+  }, [isAndroidNative, openSystemFolderPicker]);
 
   const openSettingsTab = useCallback(() => {
     const id = "settings:main";
@@ -1521,7 +1563,7 @@ export function App() {
     <div
       className={`ide-shell ${hasWallpaper ? "has-wallpaper" : ""} ${
         settings.ideMode === "idea" ? "idea-mode" : ""
-      }`}
+      } ${isMobileLayout ? "is-mobile" : ""}`}
     >
       {updateInfo?.updateAvailable && !dismissedUpdateBanner && (
         <div className="update-banner">
@@ -1538,7 +1580,16 @@ export function App() {
             )}
           </div>
           <div className="update-banner-actions">
-            {updateInfo.downloadUrl ? (
+            {updateInfo.platform === "android" ? (
+              <a
+                className="primary-btn"
+                href={updateInfo.downloadUrl || updateInfo.htmlUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Скачать APK
+              </a>
+            ) : updateInfo.downloadUrl ? (
               <button
                 className="primary-btn"
                 disabled={Boolean(updateProgress)}
@@ -1568,7 +1619,41 @@ export function App() {
           </div>
         </div>
       )}
-      {settings.ideMode === "idea" && (
+      {isMobileLayout && (
+        <MobileHeader
+          workspacePath={workspacePath}
+          activeTitle={activeTab?.title ?? null}
+          activeDirty={Boolean(activeTab?.dirty)}
+          ideMode={settings.ideMode}
+          language={settings.language}
+          sidebarOpen={sidebarOpen}
+          javaRunning={javaRunning}
+          onToggleSidebar={() => setSidebarOpen((v) => !v)}
+          onOpenQuickOpen={() => {
+            if (workspacePath) {
+              void refreshWorkspaceIndex();
+              setQuickOpenVisible(true);
+            } else {
+              void handleOpenFolder();
+            }
+          }}
+          onSave={() => {
+            if (activeTabId) void saveTab(activeTabId);
+          }}
+          onOpenAi={() => {
+            setSidebarView("ai");
+            setSidebarOpen(true);
+          }}
+          onToggleMode={() => toggleIdeMode()}
+          onOpenProjects={() => void handleOpenFolder()}
+          onRunJava={handleRunSelected}
+          onToggleTerminal={() => {
+            setBottomPanelMode("terminal");
+            setBottomPanelOpen((v) => !v);
+          }}
+        />
+      )}
+      {settings.ideMode === "idea" && !isMobileLayout && (
         <IdeaToolbar
           workspacePath={workspacePath}
           javaInfo={javaInfo}
@@ -1627,8 +1712,23 @@ export function App() {
         />
       )}
       <div className="ide-main">
-        {settings.sidebarPosition === "left" && activityBarEl}
-        {settings.sidebarPosition === "left" && sidebarEl}
+        {!isMobileLayout && settings.sidebarPosition === "left" && activityBarEl}
+        {!isMobileLayout && settings.sidebarPosition === "left" && sidebarEl}
+
+        {isMobileLayout && sidebarOpen && (
+          <div
+            className="mobile-drawer-overlay"
+            onClick={() => setSidebarOpen(false)}
+          >
+            <div
+              className="mobile-drawer"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {activityBarEl}
+              {sidebarEl}
+            </div>
+          </div>
+        )}
 
         <main className="workspace-column">
           <div className="editor-area">
@@ -1970,9 +2070,16 @@ export function App() {
           />
         </main>
 
-        {settings.sidebarPosition === "right" && sidebarEl}
-        {settings.sidebarPosition === "right" && activityBarEl}
+        {!isMobileLayout && settings.sidebarPosition === "right" && sidebarEl}
+        {!isMobileLayout && settings.sidebarPosition === "right" && activityBarEl}
       </div>
+
+      <MobileCodingBar
+        visible={isMobileLayout && activeTab?.kind === "file"}
+        isJava={activeIsJava}
+        onOpenGenerate={() => setGenerateModalOpen(true)}
+        onFormatJava={handleFormatJava}
+      />
 
       {settings.showStatusBar && (
         <StatusBar
@@ -2059,6 +2166,29 @@ export function App() {
         actions={searchEverywhereActions}
         onClose={() => setSearchEverywhereOpen(false)}
         onOpenFile={(p) => void openFileTab(p)}
+      />
+
+      <MobileProjectsModal
+        open={mobileProjectsOpen}
+        language={settings.language}
+        onClose={() => setMobileProjectsOpen(false)}
+        onSelectProject={(path) => {
+          setWorkspacePath(path);
+          setTabs((prev) => prev.filter((t) => t.kind === "settings" || t.kind === "guides"));
+          setActiveTabId(null);
+          setDiagnosticsByFile({});
+          setSidebarView("explorer");
+          setSidebarOpen(true);
+          setRefreshToken((t) => t + 1);
+        }}
+        onOpenNewJavaProject={() => {
+          setMobileProjectsOpen(false);
+          setNewProjectModalOpen(true);
+        }}
+        onPickSystemFolder={() => {
+          setMobileProjectsOpen(false);
+          void openSystemFolderPicker();
+        }}
       />
     </div>
   );

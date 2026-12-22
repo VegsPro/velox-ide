@@ -4,6 +4,21 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.4] - 2026-12-22
+
+### Added
+- **Android 15+ (API 35) Mobile Edition (`.apk`):**
+  - Added full Tauri v2 Android (`aarch64-linux-android`, `compileSdk = 35`, `targetSdk = 35`, NDK r27 with 16 KB page-size support) build pipeline in `.github/workflows/build.yml`, producing signed `Velox.IDE_0.4.4_android15-arm64.apk`.
+  - **Mobile Touch UI (`src/components/MobileToolbar.tsx`, `src/styles.css`):**
+    - Added Android 15 edge-to-edge safe-area padding (`viewport-fit=cover`, `env(safe-area-inset-*)`) and `adjustResize` keyboard handling.
+    - Added `MobileHeader` (drawer toggle, quick-open title pill, one-tap Save, Run, Terminal, AI, Mode switch `STD/IDEA`, and Projects button) and slide-over sidebar drawer.
+    - Added `MobileCodingBar` above the soft keyboard with quick programmer keys (`Tab`, `{ }`, `( )`, `[ ]`, `;`, `.`, `:`, `"`, `'`, `=`, `=>`, `->`, `< >`, `/`, `Undo`, `Redo`, plus Java `Gen` & `Fmt`).
+    - Added `MobileProjectsModal` backed by writable internal app storage (`app_data_dir/projects` with starter `VeloxStarter/src/com/example/Main.java`).
+  - **Android-compatible Rust backend (`src-tauri/src/`):**
+    - `settings.rs` uses `app.path().app_data_dir()` on Android.
+    - `terminal.rs` provides an interactive built-in Android shell (`pwd`, `cd`, `ls`, `cat`, `mkdir`, `touch`, `rm`, `echo`, `clear`, `uname` + `/system/bin/sh` fallback) while keeping full `portable-pty` on Windows & Linux.
+    - `updater.rs` detects `.apk` assets on Android and offers direct APK download in the update banner and Settings.
+
 ## [0.4.3] - 2026-12-20
 
 ### Added

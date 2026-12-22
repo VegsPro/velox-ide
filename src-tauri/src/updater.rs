@@ -35,6 +35,7 @@ pub struct UpdateCheckResult {
     pub current_version: String,
     pub latest_version: String,
     pub update_available: bool,
+    pub platform: String,
     pub release_name: String,
     pub notes: String,
     pub html_url: String,
@@ -64,7 +65,11 @@ fn parse_semver(raw: &str) -> (u64, u64, u64) {
 }
 
 fn pick_best_asset(assets: &[GitHubAsset]) -> Option<&GitHubAsset> {
-    if cfg!(target_os = "windows") {
+    if cfg!(target_os = "android") {
+        assets
+            .iter()
+            .find(|a| a.name.to_lowercase().ends_with(".apk"))
+    } else if cfg!(target_os = "windows") {
         assets
             .iter()
             .find(|a| a.name.to_lowercase().ends_with("-setup.exe"))
@@ -130,10 +135,20 @@ pub async fn updater_check_github() -> Result<UpdateCheckResult, String> {
     let update_available = parse_semver(&latest_version) > parse_semver(&current_version);
     let chosen = pick_best_asset(&release.assets);
 
+    let platform = if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    }
+    .to_string();
+
     Ok(UpdateCheckResult {
         current_version,
         latest_version,
         update_available,
+        platform,
         release_name: release
             .name
             .unwrap_or_else(|| format!("Velox IDE {}", release.tag_name)),
@@ -289,7 +304,16 @@ pub async fn updater_download_and_install(
         }
     }
 
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = installer_path;
+        return Err(
+            "APK скачан. На Android установите обновление через ссылку на релиз GitHub или браузер."
+                .to_string(),
+        );
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android")))]
     {
         let _ = installer_path;
         return Err("Auto-install is currently supported on Windows and Linux".to_string());

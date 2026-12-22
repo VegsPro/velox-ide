@@ -1684,20 +1684,31 @@ export function SettingsView({
                         </div>
                       )}
                     </div>
-                    {updateInfo?.updateAvailable && updateInfo.downloadUrl && (
-                      <button
-                        className="primary-btn"
-                        disabled={Boolean(updateProgress)}
-                        onClick={onInstallUpdate}
-                      >
-                        <Download size={13} />
-                        <span>
-                          {updateProgress
-                            ? `${Math.round(updateProgress.percent)}%`
-                            : `Обновить до v${updateInfo.latestVersion}`}
-                        </span>
-                      </button>
-                    )}
+                    {updateInfo?.updateAvailable &&
+                      (updateInfo.platform === "android" ? (
+                        <a
+                          className="primary-btn"
+                          href={updateInfo.downloadUrl || updateInfo.htmlUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <Download size={13} />
+                          <span>Скачать APK v{updateInfo.latestVersion}</span>
+                        </a>
+                      ) : updateInfo.downloadUrl ? (
+                        <button
+                          className="primary-btn"
+                          disabled={Boolean(updateProgress)}
+                          onClick={onInstallUpdate}
+                        >
+                          <Download size={13} />
+                          <span>
+                            {updateProgress
+                              ? `${Math.round(updateProgress.percent)}%`
+                              : `Обновить до v${updateInfo.latestVersion}`}
+                          </span>
+                        </button>
+                      ) : null)}
                   </div>
 
                   {updateProgress && (
