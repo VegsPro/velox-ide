@@ -328,7 +328,7 @@ mod android_shell {
                 emit_out(
                     &session.app,
                     id,
-                    "\r\nVelox Android Shell (built-in + /system/bin/sh)\r\nBuilt-ins: help, pwd, cd, ls, cat, mkdir, touch, rm, echo, clear, uname\r\n",
+                    "\r\nVelox Android Shell (built-in + /system/bin/sh)\r\nBuilt-ins: help, pwd, cd, ls, cat, mkdir, touch, rm, echo, clear, uname\r\n".to_string(),
                 );
             }
             "clear" => {

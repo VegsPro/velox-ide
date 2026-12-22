@@ -3,6 +3,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::Write;
+#[cfg(not(target_os = "android"))]
 use std::process::Command;
 use tauri::{AppHandle, Emitter};
 
