@@ -323,6 +323,7 @@ export function App() {
         updateInfo.downloadUrl,
         updateInfo.assetName
       );
+      setUpdateProgress(null);
     } catch (err) {
       const msg = String(err);
       setUpdateError(msg);

@@ -4,6 +4,13 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.11] - 2026-12-23
+
+### Fixed
+- **Persistent Android APK Release Signing (`.github/workflows/build.yml`):**
+  - Switched Android CI signing from per-run ephemeral keystores (which caused Android's *"App not installed as package conflicts with an existing package"* error on updates) to a persistent 2048-bit RSA release certificate stored in GitHub Actions Secrets (`ANDROID_SIGNING_KEY_PK8_B64`, `ANDROID_SIGNING_CERT_PEM_B64`) with `apksigner verify --print-certs`.
+  - Cleared `updateProgress` state cleanly once `updaterApi.downloadAndInstall` hands off to Android's installer ([App.tsx](src/App.tsx)).
+
 ## [0.4.10] - 2026-12-23
 
 ### Added

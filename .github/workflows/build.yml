@@ -352,22 +352,38 @@ jobs:
         run: npx tauri android build --apk --target aarch64 --ci
 
       - name: Zipalign & Sign Release APK
+        env:
+          ANDROID_SIGNING_KEY_PK8_B64: ${{ secrets.ANDROID_SIGNING_KEY_PK8_B64 }}
+          ANDROID_SIGNING_CERT_PEM_B64: ${{ secrets.ANDROID_SIGNING_CERT_PEM_B64 }}
         run: |
           mkdir -p dist-android
           RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
           echo "Found APK: $RAW_APK"
-          keytool -genkey -v -keystore /tmp/velox-release.jks -alias velox \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass veloxide -keypass veloxide \
-            -dname "CN=Velox IDE, OU=Mobile, O=Velox, L=Dev, S=Dev, C=US"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$RAW_APK" /tmp/velox-aligned.apk
           OUT_APK="dist-android/Velox.IDE_${{ steps.ver.outputs.version }}_android15-arm64.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
-            --ks /tmp/velox-release.jks \
-            --ks-pass pass:veloxide \
-            --key-pass pass:veloxide \
-            --ks-key-alias velox \
-            --out "$OUT_APK" /tmp/velox-aligned.apk
+          if [ -n "$ANDROID_SIGNING_KEY_PK8_B64" ] && [ -n "$ANDROID_SIGNING_CERT_PEM_B64" ]; then
+            echo "Using permanent repository Android signing certificate"
+            printf '%s' "$ANDROID_SIGNING_KEY_PK8_B64" | base64 -d > /tmp/velox-key.pk8
+            printf '%s' "$ANDROID_SIGNING_CERT_PEM_B64" | base64 -d > /tmp/velox-cert.pem
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+              --key /tmp/velox-key.pk8 \
+              --cert /tmp/velox-cert.pem \
+              --out "$OUT_APK" /tmp/velox-aligned.apk
+            rm -f /tmp/velox-key.pk8 /tmp/velox-cert.pem
+          else
+            echo "WARNING: Permanent signing secrets missing; using ephemeral keystore"
+            keytool -genkey -v -keystore /tmp/velox-release.jks -alias velox \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass veloxide -keypass veloxide \
+              -dname "CN=Velox IDE, OU=Mobile, O=Velox, L=Dev, S=Dev, C=US"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+              --ks /tmp/velox-release.jks \
+              --ks-pass pass:veloxide \
+              --key-pass pass:veloxide \
+              --ks-key-alias velox \
+              --out "$OUT_APK" /tmp/velox-aligned.apk
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$OUT_APK"
           ls -lh "$OUT_APK"
 
       - name: Upload Android APK artifact
