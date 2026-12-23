@@ -4,6 +4,13 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.10] - 2026-12-23
+
+### Added
+- **Animated Rotating AI Status & Collapsible Reasoning (`src-tauri/src/ai.rs`, `src/components/AiPanel.tsx`, `src/styles.css`):**
+  - Replaced static `"..."` while the AI is responding with animated rotating status phrases (`Думает…`, `Печатает…`, `Мурлычет…`, `Гавкает…`, `Приседает…`, `Чешет за ухом…`, `Шуршит нейронами…`, `Варит кофе…`, etc.) switching smoothly every **5 seconds** with `veloxStatusSwap` animation and bouncing typing dots.
+  - Added full streaming capture & UI accordion (**Ход мыслей / Thought Process**) for model reasoning tokens (`delta.reasoning_content`, `delta.reasoning`, Anthropic `thinking_delta`, and inline `<think>...</think>` blocks) plus collapsible tool call cards so users can expand or collapse how the AI thinks at any time.
+
 ## [0.4.9] - 2026-12-23
 
 ### Added

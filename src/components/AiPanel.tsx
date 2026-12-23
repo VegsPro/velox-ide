@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Bot,
+  Brain,
   Check,
   ChevronDown,
+  ChevronRight,
   FileCode2,
   History,
   MessageSquare,
@@ -44,7 +46,67 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant" | "tool";
   content: string;
+  reasoning?: string;
   toolName?: string;
+}
+
+const FUN_STATUS_PHRASES_RU = [
+  "Думает",
+  "Печатает",
+  "Мурлычет",
+  "Гавкает",
+  "Приседает",
+  "Чешет за ухом",
+  "Шуршит нейронами",
+  "Варит кофе",
+  "Читает код",
+  "Точит когти",
+];
+
+const FUN_STATUS_PHRASES_EN = [
+  "Thinking",
+  "Typing",
+  "Purring",
+  "Barking",
+  "Doing squats",
+  "Reading code",
+  "Crunching neurons",
+  "Brewing coffee",
+  "Sharpening claws",
+];
+
+function splitInlineThinkTags(rawText: string): {
+  extractedThinking: string;
+  visibleContent: string;
+} {
+  if (!rawText.includes("<think>")) {
+    return { extractedThinking: "", visibleContent: rawText };
+  }
+  const thoughtParts: string[] = [];
+  let visible = "";
+  let cursor = 0;
+
+  while (cursor < rawText.length) {
+    const startIdx = rawText.indexOf("<think>", cursor);
+    if (startIdx === -1) {
+      visible += rawText.slice(cursor);
+      break;
+    }
+    visible += rawText.slice(cursor, startIdx);
+    const bodyStart = startIdx + "<think>".length;
+    const endIdx = rawText.indexOf("</think>", bodyStart);
+    if (endIdx === -1) {
+      thoughtParts.push(rawText.slice(bodyStart));
+      break;
+    }
+    thoughtParts.push(rawText.slice(bodyStart, endIdx));
+    cursor = endIdx + "</think>".length;
+  }
+
+  return {
+    extractedThinking: thoughtParts.join("\n").trim(),
+    visibleContent: visible.trimStart(),
+  };
 }
 
 interface AiChatSession {
@@ -272,6 +334,11 @@ export function AiPanel({
     Array<{ label: string; content: string }>
   >([]);
   const [running, setRunning] = useState(false);
+  const [statusIndex, setStatusIndex] = useState(() =>
+    Math.floor(Math.random() * FUN_STATUS_PHRASES_RU.length)
+  );
+  const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
+  const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
   const [approval, setApproval] = useState<PendingCommandApproval | null>(null);
 
   const activeChatIdRef = useRef<string>(activeChatId);
@@ -279,6 +346,15 @@ export function AiPanel({
   const activeRequestIdRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!running) return;
+    setStatusIndex(Math.floor(Math.random() * FUN_STATUS_PHRASES_RU.length));
+    const timer = window.setInterval(() => {
+      setStatusIndex((prev) => prev + 1);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [running]);
 
   useEffect(() => {
     saveStoredSessions(sessions, activeChatId);
@@ -478,6 +554,7 @@ export function AiPanel({
     activeRequestIdRef.current = requestId;
 
     let accText = "";
+    let accReasoning = "";
     let finalToolCalls: Array<{
       id: string;
       type: string;
@@ -505,7 +582,14 @@ export function AiPanel({
       }>("ai-stream", (event) => {
         if (event.payload.requestId !== requestId) return;
         const { kind, text, toolCalls, error } = event.payload;
-        if (kind === "text" && text) {
+        if (kind === "reasoning" && text) {
+          accReasoning += text;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantUiId ? { ...m, reasoning: accReasoning } : m
+            )
+          );
+        } else if (kind === "text" && text) {
           accText += text;
           setMessages((prev) =>
             prev.map((m) =>
@@ -692,6 +776,9 @@ export function AiPanel({
     (sum, srv) => sum + srv.tools.length,
     0
   );
+  const phrases =
+    settings.language === "ru" ? FUN_STATUS_PHRASES_RU : FUN_STATUS_PHRASES_EN;
+  const activePhrase = phrases[statusIndex % phrases.length];
 
   return (
     <div className="sidebar-pane ai-panel">
@@ -856,26 +943,141 @@ export function AiPanel({
             )}
           </div>
         ) : (
-          messages.map((m) => (
-            <div key={m.id} className={`ai-msg ai-msg-${m.role}`}>
-              {m.role === "tool" ? (
-                <div className="ai-tool-card">
-                  <div className="ai-tool-title">
-                    <Wrench size={12} />
-                    <span>{m.toolName}</span>
+          messages.map((m, idx) => {
+            const isLast = idx === messages.length - 1;
+            if (m.role === "tool") {
+              const isToolOpen = Boolean(expandedTools[m.id]);
+              return (
+                <div key={m.id} className="ai-msg ai-msg-tool">
+                  <div className="ai-tool-card">
+                    <button
+                      type="button"
+                      className="ai-tool-toggle"
+                      onClick={() =>
+                        setExpandedTools((prev) => ({
+                          ...prev,
+                          [m.id]: !isToolOpen,
+                        }))
+                      }
+                    >
+                      <span className="ai-tool-title">
+                        {isToolOpen ? (
+                          <ChevronDown size={12} />
+                        ) : (
+                          <ChevronRight size={12} />
+                        )}
+                        <Wrench size={12} />
+                        <span>{m.toolName}</span>
+                      </span>
+                      <span className="ai-fold-hint">
+                        {isToolOpen
+                          ? settings.language === "ru"
+                            ? "Свернуть"
+                            : "Collapse"
+                          : settings.language === "ru"
+                          ? "Развернуть"
+                          : "Expand"}
+                      </span>
+                    </button>
+                    {isToolOpen && (
+                      <pre className="ai-tool-output">{m.content}</pre>
+                    )}
                   </div>
-                  <pre className="ai-tool-output">{m.content}</pre>
                 </div>
-              ) : (
+              );
+            }
+
+            const { extractedThinking, visibleContent } =
+              m.role === "assistant"
+                ? splitInlineThinkTags(m.content || "")
+                : { extractedThinking: "", visibleContent: m.content || "" };
+            const combinedThinking = [m.reasoning?.trim(), extractedThinking]
+              .filter(Boolean)
+              .join("\n\n");
+            const isThinkingExpanded =
+              expandedThinking[m.id] !== undefined
+                ? expandedThinking[m.id]
+                : Boolean(running && isLast && combinedThinking && !visibleContent);
+
+            return (
+              <div key={m.id} className={`ai-msg ai-msg-${m.role}`}>
                 <div className="ai-msg-bubble">
-                  <div className="ai-msg-role">
-                    {m.role === "user" ? s.aiYou : "Velox AI"}
+                  <div className="ai-msg-role-row">
+                    <span className="ai-msg-role">
+                      {m.role === "user" ? s.aiYou : "Velox AI"}
+                    </span>
+                    {m.role === "assistant" && running && isLast && (
+                      <span
+                        key={activePhrase}
+                        className="ai-live-status-pill"
+                      >
+                        <span className="ai-live-dot" />
+                        <span>{activePhrase}...</span>
+                      </span>
+                    )}
                   </div>
-                  <div className="ai-msg-text">{m.content || "..."}</div>
+
+                  {combinedThinking && (
+                    <div className="ai-thinking-box">
+                      <button
+                        type="button"
+                        className="ai-thinking-toggle"
+                        onClick={() =>
+                          setExpandedThinking((prev) => ({
+                            ...prev,
+                            [m.id]: !isThinkingExpanded,
+                          }))
+                        }
+                      >
+                        <span className="ai-thinking-title">
+                          {isThinkingExpanded ? (
+                            <ChevronDown size={13} />
+                          ) : (
+                            <ChevronRight size={13} />
+                          )}
+                          <Brain size={13} />
+                          <span>
+                            {settings.language === "ru"
+                              ? "Ход мыслей"
+                              : "Thought Process"}
+                          </span>
+                        </span>
+                        <span className="ai-fold-hint">
+                          {isThinkingExpanded
+                            ? settings.language === "ru"
+                              ? "Свернуть"
+                              : "Collapse"
+                            : settings.language === "ru"
+                            ? "Развернуть"
+                            : "Expand"}{" "}
+                          · {combinedThinking.length}
+                        </span>
+                      </button>
+
+                      {isThinkingExpanded && (
+                        <div className="ai-thinking-body">{combinedThinking}</div>
+                      )}
+                    </div>
+                  )}
+
+                  {visibleContent ? (
+                    <div className="ai-msg-text">{visibleContent}</div>
+                  ) : m.role === "assistant" && running && isLast ? (
+                    <div key={activePhrase} className="ai-fun-typing-line">
+                      <span className="ai-fun-dots">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <span className="ai-fun-phrase">{activePhrase}...</span>
+                    </div>
+                  ) : !combinedThinking ? (
+                    <div className="ai-msg-text">—</div>
+                  ) : null}
                 </div>
-              )}
-            </div>
-          ))
+              </div>
+            );
+          })
         )}
 
         {approval && (

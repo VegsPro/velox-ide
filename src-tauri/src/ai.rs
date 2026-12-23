@@ -189,6 +189,25 @@ async fn run_openai_compat_stream(
                 continue;
             };
 
+            if let Some(reasoning) = delta
+                .get("reasoning_content")
+                .or_else(|| delta.get("reasoning"))
+                .and_then(|r| r.as_str())
+            {
+                if !reasoning.is_empty() {
+                    let _ = app.emit(
+                        "ai-stream",
+                        AiStreamEvent {
+                            request_id: req.request_id.clone(),
+                            kind: "reasoning".to_string(),
+                            text: Some(reasoning.to_string()),
+                            tool_calls: None,
+                            error: None,
+                        },
+                    );
+                }
+            }
+
             if let Some(content) = delta.get("content").and_then(|c| c.as_str()) {
                 if !content.is_empty() {
                     let _ = app.emit(
@@ -418,7 +437,22 @@ async fn run_anthropic_stream(
                 let idx = parsed.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
                 if let Some(delta) = parsed.get("delta") {
                     let dtype = delta.get("type").and_then(|t| t.as_str()).unwrap_or("");
-                    if dtype == "text_delta" {
+                    if dtype == "thinking_delta" {
+                        if let Some(txt) = delta.get("thinking").and_then(|t| t.as_str()) {
+                            if !txt.is_empty() {
+                                let _ = app.emit(
+                                    "ai-stream",
+                                    AiStreamEvent {
+                                        request_id: req.request_id.clone(),
+                                        kind: "reasoning".to_string(),
+                                        text: Some(txt.to_string()),
+                                        tool_calls: None,
+                                        error: None,
+                                    },
+                                );
+                            }
+                        }
+                    } else if dtype == "text_delta" {
                         if let Some(txt) = delta.get("text").and_then(|t| t.as_str()) {
                             let _ = app.emit(
                                 "ai-stream",
