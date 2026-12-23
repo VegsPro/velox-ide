@@ -13,6 +13,7 @@ import {
   Layers,
   Settings,
   Terminal,
+  Users,
 } from "lucide-react";
 import type { IdeMode, UiLanguage } from "../types";
 import { getStrings } from "../utils/i18n";
@@ -33,10 +34,14 @@ interface StatusBarProps {
   currentVersion: string;
   updateAvailableVersion: string | null;
   proxyEnabled?: boolean;
+  collabActive?: boolean;
+  collabCount?: number;
   onSelectMode: (mode: IdeMode) => void;
   onToggleLanguage: () => void;
   onInstallOrCheckUpdate: () => void;
   onToggleTerminal: () => void;
+  onOpenBrowser?: () => void;
+  onOpenCollab?: () => void;
   onOpenProblems: () => void;
   onOpenGit: () => void;
   onOpenSettings: () => void;
@@ -59,10 +64,14 @@ export function StatusBar({
   currentVersion,
   updateAvailableVersion,
   proxyEnabled,
+  collabActive,
+  collabCount,
   onSelectMode,
   onToggleLanguage,
   onInstallOrCheckUpdate,
   onToggleTerminal,
+  onOpenBrowser,
+  onOpenCollab,
   onOpenProblems,
   onOpenGit,
   onOpenSettings,
@@ -216,6 +225,27 @@ export function StatusBar({
           >
             <Globe size={11} />
             <span>Proxy</span>
+          </button>
+        )}
+        {onOpenCollab && (
+          <button
+            className="status-item clickable"
+            onClick={onOpenCollab}
+            title={s.collabTooltip}
+            style={{ color: collabActive ? "var(--green)" : undefined }}
+          >
+            <Users size={11} />
+            <span>{collabActive ? `Collab (${collabCount ?? 1})` : "Collab"}</span>
+          </button>
+        )}
+        {onOpenBrowser && (
+          <button
+            className="status-item clickable"
+            onClick={onOpenBrowser}
+            title={s.browserTooltip}
+          >
+            <Globe size={11} />
+            <span>{language === "ru" ? "Браузер" : "Browser"}</span>
           </button>
         )}
         <button

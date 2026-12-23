@@ -39,7 +39,7 @@ export interface GitDiffResult {
   diff: string;
 }
 
-export type TabKind = "file" | "diff" | "settings" | "guides";
+export type TabKind = "file" | "diff" | "settings" | "guides" | "browser";
 
 export interface EditorTab {
   id: string;
@@ -52,6 +52,11 @@ export interface EditorTab {
   jumpLine?: number;
   jumpCol?: number;
   diffStaged?: boolean;
+  htmlViewMode?: "code" | "split" | "preview";
+  isCollabRemote?: boolean;
+  collabRelPath?: string;
+  collabReadOnly?: boolean;
+  browserUrl?: string;
 }
 
 export type IdeMode = "standard" | "idea" | "pycharm";
@@ -65,7 +70,8 @@ export type SidebarView =
   | "maven"
   | "python"
   | "ai"
-  | "mcp";
+  | "mcp"
+  | "collab";
 export type BottomPanelMode = "terminal" | "problems" | "run" | "build";
 
 export interface JavaEntryPoint {
@@ -199,6 +205,56 @@ export interface ProxyTestResult {
   latencyMs: number;
   proxyUsed: string;
   message: string;
+}
+
+export interface CollabParticipant {
+  id: string;
+  name: string;
+  color: string;
+  role: "host" | "editor" | "viewer" | string;
+  customAccessMode: "all" | "selected" | null;
+  customPaths: string[];
+  activeFile: string | null;
+}
+
+export interface CollabChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderColor: string;
+  text: string;
+  mentions: string[];
+  fileTags: string[];
+  timestamp: number;
+}
+
+export interface CollabSnapshot {
+  active: boolean;
+  mode: "off" | "host" | "guest" | string;
+  selfId: string;
+  selfName: string;
+  projectName: string;
+  joinUrl: string;
+  token: string;
+  accessMode: "all" | "selected" | string;
+  allowedPaths: string[];
+  allowedFiles: string[];
+  participants: CollabParticipant[];
+  chat: CollabChatMessage[];
+}
+
+export interface CollabMemberAclOverride {
+  memberId: string;
+  role: "editor" | "viewer";
+  customAccessMode: "all" | "selected" | null;
+  customPaths: string[];
+}
+
+export interface BrowserFetchResult {
+  url: string;
+  status: number;
+  contentType: string;
+  html: string;
 }
 
 export interface LspServerConfig {

@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
+  BrowserFetchResult,
+  CollabMemberAclOverride,
+  CollabSnapshot,
   FileEntry,
   GitDiffResult,
   GitStatusSummary,
@@ -284,6 +287,37 @@ export const proxyApi = {
       config,
       testUrl: testUrl || null,
     }),
+};
+
+export const collabApi = {
+  status: () => invoke<CollabSnapshot>("collab_status"),
+  stop: () => invoke<void>("collab_stop"),
+  hostStart: (args: {
+    workspacePath: string;
+    displayName: string;
+    port: number;
+    token: string;
+    accessMode: "all" | "selected";
+    allowedPaths: string[];
+  }) => invoke<CollabSnapshot>("collab_host_start", args),
+  hostUpdateAcl: (args: {
+    accessMode: "all" | "selected";
+    allowedPaths: string[];
+    memberOverrides: CollabMemberAclOverride[];
+  }) => invoke<void>("collab_host_update_acl", args),
+  join: (args: { url: string; displayName: string; token: string }) =>
+    invoke<void>("collab_join", args),
+  requestFile: (relPath: string) =>
+    invoke<void>("collab_request_file", { relPath }),
+  sendDocUpdate: (relPath: string, content: string, save: boolean) =>
+    invoke<void>("collab_send_doc_update", { relPath, content, save }),
+  sendChat: (text: string, mentions: string[], fileTags: string[]) =>
+    invoke<void>("collab_send_chat", { text, mentions, fileTags }),
+};
+
+export const browserApi = {
+  fetchPreview: (url: string) =>
+    invoke<BrowserFetchResult>("browser_fetch_preview", { url }),
 };
 
 export const updaterApi = {

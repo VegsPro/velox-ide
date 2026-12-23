@@ -1,0 +1,1028 @@
+use futures_util::{SinkExt, StreamExt};
+use ignore::WalkBuilder;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs;
+use std::net::UdpSocket;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, State};
+use tokio::net::TcpListener;
+use tokio::sync::{mpsc, oneshot, Mutex, RwLock};
+use tokio_tungstenite::{accept_async, connect_async, tungstenite::Message};
+
+use crate::proxy::{ProxyScope, ProxyState};
+
+const MEMBER_COLORS: &[&str] = &[
+    "#3b82f6", "#22c55e", "#f97316", "#a855f7", "#ec4899", "#06b6d4", "#eab308",
+];
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn detect_lan_ip() -> String {
+    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+        if sock.connect("8.8.8.8:80").is_ok() {
+            if let Ok(addr) = sock.local_addr() {
+                return addr.ip().to_string();
+            }
+        }
+    }
+    "127.0.0.1".to_string()
+}
+
+fn sanitize_rel_path(raw: &str) -> Option<String> {
+    let clean = raw.replace('\\', "/").trim().trim_start_matches('/').to_string();
+    if clean.is_empty() || clean.contains("..") {
+        return None;
+    }
+    Some(clean)
+}
+
+fn list_project_rel_files(workspace: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    let mut walker = WalkBuilder::new(workspace);
+    walker
+        .hidden(false)
+        .git_ignore(true)
+        .filter_entry(|e| {
+            let name = e.file_name().to_string_lossy();
+            !matches!(
+                name.as_ref(),
+                ".git" | "node_modules" | "target" | ".venv" | "venv" | "__pycache__" | "dist" | "build"
+            )
+        });
+    for dent in walker.build().flatten() {
+        if dent.file_type().map(|t| t.is_file()).unwrap_or(false) {
+            if let Ok(rel) = dent.path().strip_prefix(workspace) {
+                let s = rel.to_string_lossy().replace('\\', "/");
+                if !s.is_empty() {
+                    files.push(s);
+                }
+            }
+            if files.len() >= 1500 {
+                break;
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollabParticipant {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub role: String, // "host" | "editor" | "viewer"
+    pub custom_access_mode: Option<String>, // None = inherit, "all", "selected"
+    pub custom_paths: Vec<String>,
+    pub active_file: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollabChatMessage {
+    pub id: String,
+    pub sender_id: String,
+    pub sender_name: String,
+    pub sender_color: String,
+    pub text: String,
+    pub mentions: Vec<String>,
+    pub file_tags: Vec<String>,
+    pub timestamp: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollabSnapshot {
+    pub active: bool,
+    pub mode: String, // "off" | "host" | "guest"
+    pub self_id: String,
+    pub self_name: String,
+    pub project_name: String,
+    pub join_url: String,
+    pub token: String,
+    pub access_mode: String, // "all" | "selected"
+    pub allowed_paths: Vec<String>,
+    pub allowed_files: Vec<String>,
+    pub participants: Vec<CollabParticipant>,
+    pub chat: Vec<CollabChatMessage>,
+}
+
+impl Default for CollabSnapshot {
+    fn default() -> Self {
+        Self {
+            active: false,
+            mode: "off".to_string(),
+            self_id: String::new(),
+            self_name: String::new(),
+            project_name: String::new(),
+            join_url: String::new(),
+            token: String::new(),
+            access_mode: "all".to_string(),
+            allowed_paths: Vec::new(),
+            allowed_files: Vec::new(),
+            participants: Vec::new(),
+            chat: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollabMemberAclOverride {
+    pub member_id: String,
+    pub role: String,
+    pub custom_access_mode: Option<String>,
+    pub custom_paths: Vec<String>,
+}
+
+struct RoomInner {
+    workspace: PathBuf,
+    project_name: String,
+    token: String,
+    access_mode: String,
+    allowed_paths: Vec<String>,
+    participants: Vec<CollabParticipant>,
+    clients: HashMap<String, mpsc::UnboundedSender<String>>,
+    open_docs: HashMap<String, String>,
+    chat: Vec<CollabChatMessage>,
+}
+
+impl RoomInner {
+    fn effective_acl_for(&self, member_id: &str) -> (&str, &[String], bool) {
+        if member_id == "host" {
+            return ("all", &[], true);
+        }
+        if let Some(p) = self.participants.iter().find(|p| p.id == member_id) {
+            let can_edit = p.role == "editor" || p.role == "host";
+            if let Some(mode) = p.custom_access_mode.as_deref() {
+                return (mode, &p.custom_paths, can_edit);
+            }
+            return (&self.access_mode, &self.allowed_paths, can_edit);
+        }
+        (&self.access_mode, &self.allowed_paths, false)
+    }
+
+    fn is_path_allowed_for(&self, member_id: &str, rel_path: &str) -> bool {
+        let Some(clean) = sanitize_rel_path(rel_path) else {
+            return false;
+        };
+        let (mode, paths, _) = self.effective_acl_for(member_id);
+        if mode == "all" {
+            return true;
+        }
+        paths.iter().any(|entry| {
+            let norm = entry.replace('\\', "/").trim_matches('/').to_string();
+            if norm.is_empty() {
+                return false;
+            }
+            clean == norm || clean.starts_with(&format!("{norm}/"))
+        })
+    }
+
+    fn allowed_files_for(&self, member_id: &str) -> Vec<String> {
+        let all_files = list_project_rel_files(&self.workspace);
+        if member_id == "host" {
+            return all_files;
+        }
+        all_files
+            .into_iter()
+            .filter(|rel| self.is_path_allowed_for(member_id, rel))
+            .collect()
+    }
+
+    fn host_snapshot(&self, join_url: &str, host_name: &str) -> CollabSnapshot {
+        CollabSnapshot {
+            active: true,
+            mode: "host".to_string(),
+            self_id: "host".to_string(),
+            self_name: host_name.to_string(),
+            project_name: self.project_name.clone(),
+            join_url: join_url.to_string(),
+            token: self.token.clone(),
+            access_mode: self.access_mode.clone(),
+            allowed_paths: self.allowed_paths.clone(),
+            allowed_files: list_project_rel_files(&self.workspace),
+            participants: self.participants.clone(),
+            chat: self.chat.clone(),
+        }
+    }
+
+    fn push_state_to_clients(&self) {
+        for (cid, tx) in &self.clients {
+            let allowed = self.allowed_files_for(cid);
+            let (mode, paths, _) = self.effective_acl_for(cid);
+            let payload = json!({
+                "type": "state_sync",
+                "accessMode": mode,
+                "allowedPaths": paths,
+                "participants": self.participants,
+                "allowedFiles": allowed,
+            })
+            .to_string();
+            let _ = tx.send(payload);
+        }
+    }
+}
+
+enum CollabRuntime {
+    Off,
+    Host {
+        room: Arc<RwLock<RoomInner>>,
+        join_url: String,
+        host_name: String,
+        shutdown_tx: Option<oneshot::Sender<()>>,
+    },
+    Guest {
+        out_tx: mpsc::UnboundedSender<String>,
+        snapshot: Arc<RwLock<CollabSnapshot>>,
+        shutdown_tx: Option<oneshot::Sender<()>>,
+    },
+}
+
+pub struct CollabState {
+    runtime: Arc<Mutex<CollabRuntime>>,
+}
+
+impl CollabState {
+    pub fn new() -> Self {
+        Self {
+            runtime: Arc::new(Mutex::new(CollabRuntime::Off)),
+        }
+    }
+}
+
+async fn emit_host_snapshot(app: &AppHandle, room: &Arc<RwLock<RoomInner>>, join_url: &str, host_name: &str) {
+    let snap = {
+        let guard = room.read().await;
+        guard.host_snapshot(join_url, host_name)
+    };
+    let _ = app.emit("collab-state", snap);
+}
+
+async fn stop_current_session(state: &Arc<Mutex<CollabRuntime>>, app: &AppHandle) {
+    let mut guard = state.lock().await;
+    match std::mem::replace(&mut *guard, CollabRuntime::Off) {
+        CollabRuntime::Off => {}
+        CollabRuntime::Host { mut shutdown_tx, .. } => {
+            if let Some(tx) = shutdown_tx.take() {
+                let _ = tx.send(());
+            }
+        }
+        CollabRuntime::Guest { mut shutdown_tx, .. } => {
+            if let Some(tx) = shutdown_tx.take() {
+                let _ = tx.send(());
+            }
+        }
+    }
+    let _ = app.emit("collab-state", CollabSnapshot::default());
+}
+
+#[tauri::command]
+pub async fn collab_status(state: State<'_, CollabState>) -> Result<CollabSnapshot, String> {
+    let guard = state.runtime.lock().await;
+    match &*guard {
+        CollabRuntime::Off => Ok(CollabSnapshot::default()),
+        CollabRuntime::Host { room, join_url, host_name, .. } => {
+            Ok(room.read().await.host_snapshot(join_url, host_name))
+        }
+        CollabRuntime::Guest { snapshot, .. } => Ok(snapshot.read().await.clone()),
+    }
+}
+
+#[tauri::command]
+pub async fn collab_stop(
+    app: AppHandle,
+    state: State<'_, CollabState>,
+) -> Result<(), String> {
+    stop_current_session(&state.runtime, &app).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn collab_host_start(
+    app: AppHandle,
+    state: State<'_, CollabState>,
+    workspace_path: String,
+    display_name: String,
+    port: u16,
+    token: String,
+    access_mode: String,
+    allowed_paths: Vec<String>,
+) -> Result<CollabSnapshot, String> {
+    let ws = PathBuf::from(workspace_path.trim());
+    if !ws.is_dir() {
+        return Err("Open a project folder before hosting a Collaboration session.".to_string());
+    }
+
+    stop_current_session(&state.runtime, &app).await;
+
+    let bind_port = if port == 0 { 9475 } else { port };
+    let listener = TcpListener::bind(("0.0.0.0", bind_port))
+        .await
+        .map_err(|e| format!("Failed binding Collab WebSocket on port {bind_port}: {e}"))?;
+
+    let lan_ip = detect_lan_ip();
+    let join_url = format!("ws://{lan_ip}:{bind_port}");
+    let clean_name = if display_name.trim().is_empty() {
+        "Host".to_string()
+    } else {
+        display_name.trim().to_string()
+    };
+    let clean_token = token.trim().to_string();
+    let proj_name = ws
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Workspace".to_string());
+
+    let host_participant = CollabParticipant {
+        id: "host".to_string(),
+        name: clean_name.clone(),
+        color: MEMBER_COLORS[0].to_string(),
+        role: "host".to_string(),
+        custom_access_mode: Some("all".to_string()),
+        custom_paths: Vec::new(),
+        active_file: None,
+    };
+
+    let mode = if access_mode == "selected" {
+        "selected".to_string()
+    } else {
+        "all".to_string()
+    };
+
+    let room = Arc::new(RwLock::new(RoomInner {
+        workspace: ws,
+        project_name: proj_name,
+        token: clean_token,
+        access_mode: mode,
+        allowed_paths,
+        participants: vec![host_participant],
+        clients: HashMap::new(),
+        open_docs: HashMap::new(),
+        chat: Vec::new(),
+    }));
+
+    let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
+    let snap = room.read().await.host_snapshot(&join_url, &clean_name);
+
+    {
+        let mut guard = state.runtime.lock().await;
+        *guard = CollabRuntime::Host {
+            room: Arc::clone(&room),
+            join_url: join_url.clone(),
+            host_name: clean_name.clone(),
+            shutdown_tx: Some(shutdown_tx),
+        };
+    }
+
+    let _ = app.emit("collab-state", snap.clone());
+
+    let room_srv = Arc::clone(&room);
+    let app_srv = app.clone();
+    let join_url_srv = join_url.clone();
+    let host_name_srv = clean_name.clone();
+
+    tauri::async_runtime::spawn(async move {
+        let mut next_seq: usize = 1;
+        loop {
+            tokio::select! {
+                _ = &mut shutdown_rx => {
+                    break;
+                }
+                accept_res = listener.accept() => {
+                    let Ok((stream, _peer)) = accept_res else {
+                        continue;
+                    };
+                    let seq = next_seq;
+                    next_seq += 1;
+                    let room_conn = Arc::clone(&room_srv);
+                    let app_conn = app_srv.clone();
+                    let jurl = join_url_srv.clone();
+                    let hname = host_name_srv.clone();
+
+                    tauri::async_runtime::spawn(async move {
+                        let Ok(ws_stream) = accept_async(stream).await else {
+                            return;
+                        };
+                        let (mut ws_write, mut ws_read) = ws_stream.split();
+                        let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
+
+                        let write_task = tauri::async_runtime::spawn(async move {
+                            while let Some(txt) = out_rx.recv().await {
+                                if ws_write.send(Message::Text(txt.into())).await.is_err() {
+                                    break;
+                                }
+                            }
+                        });
+
+                        let mut client_id: Option<String> = None;
+
+                        while let Some(msg_res) = ws_read.next().await {
+                            let Ok(msg) = msg_res else {
+                                break;
+                            };
+                            let Message::Text(raw) = msg else {
+                                if matches!(msg, Message::Close(_)) {
+                                    break;
+                                }
+                                continue;
+                            };
+                            let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+                                continue;
+                            };
+                            let msg_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+
+                            if msg_type == "hello" {
+                                let req_tok = val.get("token").and_then(|v| v.as_str()).unwrap_or("");
+                                let guest_name = val
+                                    .get("name")
+                                    .and_then(|v| v.as_str())
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or("Guest")
+                                    .to_string();
+
+                                let cid = format!("u-{}-{}", now_ms(), seq);
+                                let color = MEMBER_COLORS[seq % MEMBER_COLORS.len()].to_string();
+
+                                let welcome_payload = {
+                                    let mut guard = room_conn.write().await;
+                                    if !guard.token.is_empty() && guard.token != req_tok {
+                                        let _ = out_tx.send(
+                                            json!({ "type": "error", "message": "Неверный пароль / токен комнаты" }).to_string(),
+                                        );
+                                        None
+                                    } else {
+                                        let participant = CollabParticipant {
+                                            id: cid.clone(),
+                                            name: guest_name,
+                                            color,
+                                            role: "editor".to_string(),
+                                            custom_access_mode: None,
+                                            custom_paths: Vec::new(),
+                                            active_file: None,
+                                        };
+                                        guard.participants.push(participant);
+                                        guard.clients.insert(cid.clone(), out_tx.clone());
+                                        let allowed = guard.allowed_files_for(&cid);
+                                        let (eff_mode, eff_paths, _) = guard.effective_acl_for(&cid);
+                                        let payload = json!({
+                                            "type": "welcome",
+                                            "selfId": cid,
+                                            "projectName": guard.project_name,
+                                            "accessMode": eff_mode,
+                                            "allowedPaths": eff_paths,
+                                            "participants": guard.participants,
+                                            "allowedFiles": allowed,
+                                            "chatHistory": guard.chat,
+                                        })
+                                        .to_string();
+                                        guard.push_state_to_clients();
+                                        Some(payload)
+                                    }
+                                };
+
+                                if let Some(wp) = welcome_payload {
+                                    client_id = Some(cid);
+                                    let _ = out_tx.send(wp);
+                                    emit_host_snapshot(&app_conn, &room_conn, &jurl, &hname).await;
+                                } else {
+                                    break;
+                                }
+                            } else if let Some(ref cid) = client_id {
+                                if msg_type == "open_file" {
+                                    let rel = val.get("relPath").and_then(|v| v.as_str()).unwrap_or("");
+                                    let guard = room_conn.read().await;
+                                    if let Some(clean_rel) = sanitize_rel_path(rel) {
+                                        if guard.is_path_allowed_for(cid, &clean_rel) {
+                                            let (_, _, can_edit) = guard.effective_acl_for(cid);
+                                            let disk_path = guard.workspace.join(&clean_rel);
+                                            let content = guard
+                                                .open_docs
+                                                .get(&clean_rel)
+                                                .cloned()
+                                                .or_else(|| fs::read_to_string(&disk_path).ok());
+                                            if let Some(text) = content {
+                                                let _ = out_tx.send(
+                                                    json!({
+                                                        "type": "file_content",
+                                                        "relPath": clean_rel,
+                                                        "content": text,
+                                                        "readOnly": !can_edit,
+                                                    })
+                                                    .to_string(),
+                                                );
+                                            } else {
+                                                let _ = out_tx.send(
+                                                    json!({ "type": "error", "message": format!("Файл не найден: {clean_rel}") }).to_string(),
+                                                );
+                                            }
+                                        } else {
+                                            let _ = out_tx.send(
+                                                json!({ "type": "error", "message": format!("Нет доступа к файлу: {clean_rel}") }).to_string(),
+                                            );
+                                        }
+                                    }
+                                    drop(guard);
+                                    let mut wguard = room_conn.write().await;
+                                    if let Some(p) = wguard.participants.iter_mut().find(|x| &x.id == cid) {
+                                        p.active_file = sanitize_rel_path(rel);
+                                    }
+                                    wguard.push_state_to_clients();
+                                    drop(wguard);
+                                    emit_host_snapshot(&app_conn, &room_conn, &jurl, &hname).await;
+                                } else if msg_type == "update_file" {
+                                    let rel = val.get("relPath").and_then(|v| v.as_str()).unwrap_or("");
+                                    let content = val.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                                    let save = val.get("save").and_then(|v| v.as_bool()).unwrap_or(false);
+                                    if let Some(clean_rel) = sanitize_rel_path(rel) {
+                                        let mut guard = room_conn.write().await;
+                                        let (_, _, can_edit) = guard.effective_acl_for(cid);
+                                        if can_edit && guard.is_path_allowed_for(cid, &clean_rel) {
+                                            guard.open_docs.insert(clean_rel.clone(), content.clone());
+                                            if save {
+                                                let disk_path = guard.workspace.join(&clean_rel);
+                                                if let Some(parent) = disk_path.parent() {
+                                                    let _ = fs::create_dir_all(parent);
+                                                }
+                                                let _ = fs::write(&disk_path, &content);
+                                            }
+                                            let author_name = guard
+                                                .participants
+                                                .iter()
+                                                .find(|p| &p.id == cid)
+                                                .map(|p| p.name.clone())
+                                                .unwrap_or_else(|| "Guest".to_string());
+                                            let bcast = json!({
+                                                "type": "doc_update",
+                                                "relPath": clean_rel,
+                                                "content": content,
+                                                "authorId": cid,
+                                                "authorName": author_name,
+                                                "saved": save,
+                                            });
+                                            let bcast_str = bcast.to_string();
+                                            for (other_id, tx) in &guard.clients {
+                                                if other_id != cid && guard.is_path_allowed_for(other_id, &clean_rel) {
+                                                    let _ = tx.send(bcast_str.clone());
+                                                }
+                                            }
+                                            let _ = app_conn.emit("collab-doc-update", bcast);
+                                        }
+                                    }
+                                } else if msg_type == "chat_send" {
+                                    let text = val.get("text").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                                    if text.is_empty() {
+                                        continue;
+                                    }
+                                    let mentions: Vec<String> = val
+                                        .get("mentions")
+                                        .and_then(|v| v.as_array())
+                                        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                                        .unwrap_or_default();
+                                    let file_tags: Vec<String> = val
+                                        .get("fileTags")
+                                        .and_then(|v| v.as_array())
+                                        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                                        .unwrap_or_default();
+
+                                    let chat_msg = {
+                                        let mut guard = room_conn.write().await;
+                                        let (sname, scolor) = guard
+                                            .participants
+                                            .iter()
+                                            .find(|p| &p.id == cid)
+                                            .map(|p| (p.name.clone(), p.color.clone()))
+                                            .unwrap_or_else(|| ("Guest".to_string(), "#94a3b8".to_string()));
+                                        let msg_obj = CollabChatMessage {
+                                            id: format!("c-{}-{}", now_ms(), guard.chat.len() + 1),
+                                            sender_id: cid.clone(),
+                                            sender_name: sname,
+                                            sender_color: scolor,
+                                            text,
+                                            mentions,
+                                            file_tags,
+                                            timestamp: now_ms(),
+                                        };
+                                        guard.chat.push(msg_obj.clone());
+                                        if guard.chat.len() > 200 {
+                                            let excess = guard.chat.len() - 200;
+                                            guard.chat.drain(0..excess);
+                                        }
+                                        let frame = json!({ "type": "chat_message", "message": msg_obj }).to_string();
+                                        for tx in guard.clients.values() {
+                                            let _ = tx.send(frame.clone());
+                                        }
+                                        msg_obj
+                                    };
+                                    let _ = app_conn.emit("collab-chat-message", chat_msg);
+                                    emit_host_snapshot(&app_conn, &room_conn, &jurl, &hname).await;
+                                }
+                            }
+                        }
+
+                        if let Some(cid) = client_id {
+                            {
+                                let mut guard = room_conn.write().await;
+                                guard.clients.remove(&cid);
+                                guard.participants.retain(|p| p.id != cid);
+                                guard.push_state_to_clients();
+                            }
+                            emit_host_snapshot(&app_conn, &room_conn, &jurl, &hname).await;
+                        }
+                        write_task.abort();
+                    });
+                }
+            }
+        }
+    });
+
+    Ok(snap)
+}
+
+#[tauri::command]
+pub async fn collab_host_update_acl(
+    app: AppHandle,
+    state: State<'_, CollabState>,
+    access_mode: String,
+    allowed_paths: Vec<String>,
+    member_overrides: Vec<CollabMemberAclOverride>,
+) -> Result<(), String> {
+    let (room, join_url, host_name) = {
+        let guard = state.runtime.lock().await;
+        match &*guard {
+            CollabRuntime::Host { room, join_url, host_name, .. } => {
+                (Arc::clone(room), join_url.clone(), host_name.clone())
+            }
+            _ => return Err("Only the Collab Host can change file access permissions.".to_string()),
+        }
+    };
+
+    {
+        let mut wguard = room.write().await;
+        wguard.access_mode = if access_mode == "selected" {
+            "selected".to_string()
+        } else {
+            "all".to_string()
+        };
+        wguard.allowed_paths = allowed_paths;
+        for ov in member_overrides {
+            if ov.member_id == "host" {
+                continue;
+            }
+            if let Some(p) = wguard.participants.iter_mut().find(|p| p.id == ov.member_id) {
+                p.role = if ov.role == "viewer" {
+                    "viewer".to_string()
+                } else {
+                    "editor".to_string()
+                };
+                p.custom_access_mode = ov.custom_access_mode;
+                p.custom_paths = ov.custom_paths;
+            }
+        }
+        wguard.push_state_to_clients();
+    }
+
+    emit_host_snapshot(&app, &room, &join_url, &host_name).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn collab_join(
+    app: AppHandle,
+    state: State<'_, CollabState>,
+    url: String,
+    display_name: String,
+    token: String,
+) -> Result<(), String> {
+    stop_current_session(&state.runtime, &app).await;
+
+    let clean_url = url.trim().to_string();
+    let ws_url = if clean_url.starts_with("ws://") || clean_url.starts_with("wss://") {
+        clean_url
+    } else {
+        format!("ws://{clean_url}")
+    };
+
+    let (ws_stream, _) = connect_async(&ws_url)
+        .await
+        .map_err(|e| format!("Failed connecting to Collab host ({ws_url}): {e}"))?;
+
+    let (mut ws_write, mut ws_read) = ws_stream.split();
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
+    let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
+
+    let clean_name = if display_name.trim().is_empty() {
+        "Guest".to_string()
+    } else {
+        display_name.trim().to_string()
+    };
+
+    let snap = Arc::new(RwLock::new(CollabSnapshot {
+        active: true,
+        mode: "guest".to_string(),
+        self_id: String::new(),
+        self_name: clean_name.clone(),
+        project_name: "Connecting...".to_string(),
+        join_url: ws_url.clone(),
+        token: token.trim().to_string(),
+        access_mode: "selected".to_string(),
+        allowed_paths: Vec::new(),
+        allowed_files: Vec::new(),
+        participants: Vec::new(),
+        chat: Vec::new(),
+    }));
+
+    {
+        let mut guard = state.runtime.lock().await;
+        *guard = CollabRuntime::Guest {
+            out_tx: out_tx.clone(),
+            snapshot: Arc::clone(&snap),
+            shutdown_tx: Some(shutdown_tx),
+        };
+    }
+
+    let hello = json!({
+        "type": "hello",
+        "name": clean_name,
+        "token": token.trim(),
+    })
+    .to_string();
+    let _ = out_tx.send(hello);
+
+    let snap_read = Arc::clone(&snap);
+    let app_read = app.clone();
+    let runtime_arc = Arc::clone(&state.runtime);
+
+    tauri::async_runtime::spawn(async move {
+        let writer = tauri::async_runtime::spawn(async move {
+            while let Some(txt) = out_rx.recv().await {
+                if ws_write.send(Message::Text(txt.into())).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        loop {
+            tokio::select! {
+                _ = &mut shutdown_rx => {
+                    break;
+                }
+                next_msg = ws_read.next() => {
+                    let Some(msg_res) = next_msg else {
+                        break;
+                    };
+                    let Ok(msg) = msg_res else {
+                        break;
+                    };
+                    let Message::Text(raw) = msg else {
+                        if matches!(msg, Message::Close(_)) {
+                            break;
+                        }
+                        continue;
+                    };
+                    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+                        continue;
+                    };
+                    let mtype = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                    match mtype {
+                        "welcome" => {
+                            let mut s = snap_read.write().await;
+                            s.active = true;
+                            s.mode = "guest".to_string();
+                            s.self_id = val.get("selfId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                            s.project_name = val.get("projectName").and_then(|v| v.as_str()).unwrap_or("Remote").to_string();
+                            s.access_mode = val.get("accessMode").and_then(|v| v.as_str()).unwrap_or("selected").to_string();
+                            s.allowed_paths = serde_json::from_value(val.get("allowedPaths").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                            s.participants = serde_json::from_value(val.get("participants").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                            s.allowed_files = serde_json::from_value(val.get("allowedFiles").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                            s.chat = serde_json::from_value(val.get("chatHistory").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                            let _ = app_read.emit("collab-state", s.clone());
+                        }
+                        "state_sync" => {
+                            let mut s = snap_read.write().await;
+                            s.access_mode = val.get("accessMode").and_then(|v| v.as_str()).unwrap_or(&s.access_mode).to_string();
+                            s.allowed_paths = serde_json::from_value(val.get("allowedPaths").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                            s.participants = serde_json::from_value(val.get("participants").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                            s.allowed_files = serde_json::from_value(val.get("allowedFiles").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                            let _ = app_read.emit("collab-state", s.clone());
+                        }
+                        "file_content" => {
+                            let _ = app_read.emit("collab-file-loaded", val);
+                        }
+                        "doc_update" => {
+                            let _ = app_read.emit("collab-doc-update", val);
+                        }
+                        "chat_message" => {
+                            if let Some(mval) = val.get("message") {
+                                if let Ok(chat_msg) = serde_json::from_value::<CollabChatMessage>(mval.clone()) {
+                                    {
+                                        let mut s = snap_read.write().await;
+                                        s.chat.push(chat_msg.clone());
+                                        let _ = app_read.emit("collab-state", s.clone());
+                                    }
+                                    let _ = app_read.emit("collab-chat-message", chat_msg);
+                                }
+                            }
+                        }
+                        "error" => {
+                            let _ = app_read.emit("collab-error", val);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        writer.abort();
+        let mut rguard = runtime_arc.lock().await;
+        if matches!(&*rguard, CollabRuntime::Guest { .. }) {
+            *rguard = CollabRuntime::Off;
+            let _ = app_read.emit("collab-state", CollabSnapshot::default());
+        }
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn collab_request_file(
+    state: State<'_, CollabState>,
+    rel_path: String,
+) -> Result<(), String> {
+    let guard = state.runtime.lock().await;
+    match &*guard {
+        CollabRuntime::Guest { out_tx, .. } => {
+            out_tx
+                .send(json!({ "type": "open_file", "relPath": rel_path }).to_string())
+                .map_err(|e| format!("Failed requesting file: {e}"))?;
+            Ok(())
+        }
+        _ => Err("Only connected Collab guests need remote file requests.".to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn collab_send_doc_update(
+    state: State<'_, CollabState>,
+    rel_path: String,
+    content: String,
+    save: bool,
+) -> Result<(), String> {
+    let Some(clean_rel) = sanitize_rel_path(&rel_path) else {
+        return Err("Invalid relative file path.".to_string());
+    };
+    let guard = state.runtime.lock().await;
+    match &*guard {
+        CollabRuntime::Off => Ok(()),
+        CollabRuntime::Guest { out_tx, .. } => {
+            out_tx
+                .send(
+                    json!({
+                        "type": "update_file",
+                        "relPath": clean_rel,
+                        "content": content,
+                        "save": save,
+                    })
+                    .to_string(),
+                )
+                .map_err(|e| format!("Failed sending document update: {e}"))?;
+            Ok(())
+        }
+        CollabRuntime::Host { room, host_name, .. } => {
+            let mut wguard = room.write().await;
+            wguard.open_docs.insert(clean_rel.clone(), content.clone());
+            let frame = json!({
+                "type": "doc_update",
+                "relPath": clean_rel,
+                "content": content,
+                "authorId": "host",
+                "authorName": host_name,
+                "saved": save,
+            })
+            .to_string();
+            for (cid, tx) in &wguard.clients {
+                if wguard.is_path_allowed_for(cid, &clean_rel) {
+                    let _ = tx.send(frame.clone());
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn collab_send_chat(
+    app: AppHandle,
+    state: State<'_, CollabState>,
+    text: String,
+    mentions: Vec<String>,
+    file_tags: Vec<String>,
+) -> Result<(), String> {
+    let clean = text.trim().to_string();
+    if clean.is_empty() {
+        return Ok(());
+    }
+    let guard = state.runtime.lock().await;
+    match &*guard {
+        CollabRuntime::Off => Err("Start or join a Collaboration session first.".to_string()),
+        CollabRuntime::Guest { out_tx, .. } => {
+            out_tx
+                .send(
+                    json!({
+                        "type": "chat_send",
+                        "text": clean,
+                        "mentions": mentions,
+                        "fileTags": file_tags,
+                    })
+                    .to_string(),
+                )
+                .map_err(|e| format!("Failed sending chat message: {e}"))?;
+            Ok(())
+        }
+        CollabRuntime::Host { room, join_url, host_name, .. } => {
+            let msg_obj = {
+                let mut wguard = room.write().await;
+                let msg = CollabChatMessage {
+                    id: format!("c-{}-{}", now_ms(), wguard.chat.len() + 1),
+                    sender_id: "host".to_string(),
+                    sender_name: host_name.clone(),
+                    sender_color: MEMBER_COLORS[0].to_string(),
+                    text: clean,
+                    mentions,
+                    file_tags,
+                    timestamp: now_ms(),
+                };
+                wguard.chat.push(msg.clone());
+                if wguard.chat.len() > 200 {
+                    let excess = wguard.chat.len() - 200;
+                    wguard.chat.drain(0..excess);
+                }
+                let frame = json!({ "type": "chat_message", "message": msg }).to_string();
+                for tx in wguard.clients.values() {
+                    let _ = tx.send(frame.clone());
+                }
+                msg
+            };
+            let _ = app.emit("collab-chat-message", msg_obj);
+            emit_host_snapshot(&app, room, join_url, host_name).await;
+            Ok(())
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserFetchResult {
+    pub url: String,
+    pub status: u16,
+    pub content_type: String,
+    pub html: String,
+}
+
+#[tauri::command]
+pub async fn browser_fetch_preview(
+    proxy_state: State<'_, ProxyState>,
+    url: String,
+) -> Result<BrowserFetchResult, String> {
+    let client = proxy_state.build_client(ProxyScope::Always, Duration::from_secs(20))?;
+    let resp = client
+        .get(url.trim())
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0 Safari/537.36",
+        )
+        .send()
+        .await
+        .map_err(|e| format!("Failed loading URL: {e}"))?;
+
+    let final_url = resp.url().to_string();
+    let status = resp.status().as_u16();
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("text/html")
+        .to_string();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| format!("Failed reading response body: {e}"))?;
+
+    Ok(BrowserFetchResult {
+        url: final_url,
+        status,
+        content_type,
+        html: body,
+    })
+}

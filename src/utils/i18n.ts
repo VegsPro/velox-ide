@@ -22,6 +22,8 @@ export interface IdeStrings {
   outlineTooltip: string;
   aiTooltip: string;
   mcpTooltip: string;
+  collabTooltip: string;
+  browserTooltip: string;
   mavenTooltip: string;
   pythonTooltip: string;
 
@@ -199,6 +201,8 @@ const EN_STRINGS: IdeStrings = {
   outlineTooltip: "Outline / Symbols (Ctrl+Shift+O)",
   aiTooltip: "AI Agent (Ctrl+Shift+A)",
   mcpTooltip: "MCP Servers (Ctrl+Shift+M)",
+  collabTooltip: "Team Collaboration & Chat",
+  browserTooltip: "Built-in Browser",
   mavenTooltip: "Maven / Gradle / JDK Tool Window",
   pythonTooltip: "Python Packages, Venv & Interpreter",
 
@@ -364,6 +368,8 @@ const RU_STRINGS: IdeStrings = {
   outlineTooltip: "Структура / Символы (Ctrl+Shift+O)",
   aiTooltip: "ИИ-агент (Ctrl+Shift+A)",
   mcpTooltip: "MCP-серверы (Ctrl+Shift+M)",
+  collabTooltip: "Коллаборация и чат команды",
+  browserTooltip: "Встроенный браузер",
   mavenTooltip: "Панель Maven / Gradle / JDK",
   pythonTooltip: "Пакеты Python, .venv и интерпретатор",
 

@@ -5,10 +5,12 @@ import {
   Code2,
   Coffee,
   Download,
+  Eye,
   FilePlus2,
   FlaskConical,
   FolderOpen,
   GitCompare,
+  Globe,
   Hammer,
   Layers,
   Package,
@@ -19,14 +21,17 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { fsApi, gitApi, javaApi, lspApi, mcpApi, pickWorkspaceFolder, proxyApi, pythonApi, updaterApi } from "./api/tauri";
+import { collabApi, fsApi, gitApi, javaApi, lspApi, mcpApi, pickWorkspaceFolder, proxyApi, pythonApi, updaterApi } from "./api/tauri";
 import { ActivityBar } from "./components/ActivityBar";
 import { AiPanel } from "./components/AiPanel";
+import { BuiltInBrowser } from "./components/BuiltInBrowser";
 import { CodeEditor } from "./components/CodeEditor";
+import { CollabPanel } from "./components/CollabPanel";
 import { DiffViewer } from "./components/DiffViewer";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
 import { GuidesView } from "./components/GuidesView";
+import { HtmlPreview } from "./components/HtmlPreview";
 import {
   GenerateJavaModal,
   NewJavaClassModal,
@@ -61,6 +66,8 @@ import {
 } from "./themes";
 import type {
   BottomPanelMode,
+  CollabChatMessage,
+  CollabSnapshot,
   DocumentSymbolItem,
   EditorTab,
   GitStatusSummary,
@@ -183,6 +190,27 @@ export function App() {
   const [newPyProjectOpen, setNewPyProjectOpen] = useState(false);
   const [newPyFileOpen, setNewPyFileOpen] = useState(false);
   const [pyGenerateOpen, setPyGenerateOpen] = useState(false);
+
+  const [collabSnapshot, setCollabSnapshot] = useState<CollabSnapshot>({
+    active: false,
+    mode: "off",
+    selfId: "",
+    selfName: "",
+    projectName: "",
+    joinUrl: "",
+    token: "",
+    accessMode: "all",
+    allowedPaths: [],
+    allowedFiles: [],
+    participants: [],
+    chat: [],
+  });
+  const [unreadCollabChat, setUnreadCollabChat] = useState(0);
+  const [browserSnapshotHtml, setBrowserSnapshotHtml] = useState<string | undefined>(
+    undefined
+  );
+  const collabStateRef = useRef(collabSnapshot);
+  collabStateRef.current = collabSnapshot;
 
   const [currentVersion, setCurrentVersion] = useState("0.4.2");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
@@ -471,6 +499,118 @@ export function App() {
   }, [workspacePath]);
 
   useEffect(() => {
+    let unlistenCollabState: (() => void) | undefined;
+    let unlistenCollabFile: (() => void) | undefined;
+    let unlistenCollabDoc: (() => void) | undefined;
+    let unlistenCollabChat: (() => void) | undefined;
+    let unlistenCollabErr: (() => void) | undefined;
+
+    void collabApi.status().then(setCollabSnapshot).catch(() => {});
+
+    void listen<CollabSnapshot>("collab-state", (ev) => {
+      setCollabSnapshot(ev.payload);
+    }).then((fn) => {
+      unlistenCollabState = fn;
+    });
+
+    void listen<{ relPath: string; content: string; readOnly: boolean }>(
+      "collab-file-loaded",
+      (ev) => {
+        const { relPath, content, readOnly } = ev.payload;
+        const tabId = `collab:${relPath}`;
+        const title = relPath.split("/").pop() || relPath;
+        setTabs((prev) => {
+          const exists = prev.find((t) => t.id === tabId);
+          if (exists) {
+            return prev.map((t) =>
+              t.id === tabId
+                ? { ...t, content, savedContent: content, dirty: false, collabReadOnly: readOnly }
+                : t
+            );
+          }
+          return [
+            ...prev,
+            {
+              id: tabId,
+              kind: "file",
+              title: `${title} [Collab]`,
+              path: relPath,
+              content,
+              savedContent: content,
+              dirty: false,
+              isCollabRemote: true,
+              collabRelPath: relPath,
+              collabReadOnly: readOnly,
+            },
+          ];
+        });
+        setActiveTabId(tabId);
+      }
+    ).then((fn) => {
+      unlistenCollabFile = fn;
+    });
+
+    void listen<{
+      relPath: string;
+      content: string;
+      authorId: string;
+      authorName: string;
+      saved: boolean;
+    }>("collab-doc-update", (ev) => {
+      const { relPath, content, authorId, saved } = ev.payload;
+      if (authorId === collabStateRef.current.selfId) return;
+      setTabs((prev) =>
+        prev.map((t) => {
+          if (t.kind !== "file") return t;
+          const matchesRemote = t.isCollabRemote && t.collabRelPath === relPath;
+          const matchesLocal =
+            !t.isCollabRemote &&
+            (t.path.endsWith(`/${relPath}`) || t.path === relPath);
+          if (!matchesRemote && !matchesLocal) return t;
+          return {
+            ...t,
+            content,
+            savedContent: saved ? content : t.savedContent,
+            dirty: saved ? false : content !== t.savedContent,
+          };
+        })
+      );
+    }).then((fn) => {
+      unlistenCollabDoc = fn;
+    });
+
+    void listen<CollabChatMessage>("collab-chat-message", (ev) => {
+      const msg = ev.payload;
+      const selfName = collabStateRef.current.selfName.toLowerCase();
+      if (msg.senderId !== collabStateRef.current.selfId) {
+        setUnreadCollabChat((c) => c + 1);
+        if (
+          selfName &&
+          msg.mentions.some((m) => m.toLowerCase() === selfName)
+        ) {
+          notify(`@${msg.senderName} упомянул вас в чате: ${msg.text}`);
+        }
+      }
+    }).then((fn) => {
+      unlistenCollabChat = fn;
+    });
+
+    void listen<{ message?: string }>("collab-error", (ev) => {
+      if (ev.payload?.message) notify(ev.payload.message);
+    }).then((fn) => {
+      unlistenCollabErr = fn;
+    });
+
+    return () => {
+      unlistenCollabState?.();
+      unlistenCollabFile?.();
+      unlistenCollabDoc?.();
+      unlistenCollabChat?.();
+      unlistenCollabErr?.();
+    };
+  }, [notify]);
+
+  useEffect(() => {
     let unlistenOut: (() => void) | undefined;
     let unlistenExit: (() => void) | undefined;
     void listen<{ runId: string; stream: string; line: string }>(
@@ -695,6 +835,35 @@ export function App() {
     setActiveTabId(id);
   }, []);
 
+  const openBrowserTab = useCallback((initialUrl?: string, snapshotHtml?: string) => {
+    setBrowserSnapshotHtml(snapshotHtml);
+    const id = "browser:main";
+    setTabs((prev) => {
+      const exists = prev.find((t) => t.id === id);
+      if (exists) {
+        return prev.map((t) =>
+          t.id === id
+            ? { ...t, browserUrl: initialUrl || t.browserUrl || "http://localhost:5173" }
+            : t
+        );
+      }
+      return [
+        ...prev,
+        {
+          id,
+          kind: "browser",
+          title: "Browser",
+          path: initialUrl || "velox://browser",
+          content: "",
+          savedContent: "",
+          dirty: false,
+          browserUrl: initialUrl || "http://localhost:5173",
+        },
+      ];
+    });
+    setActiveTabId(id);
+  }, []);
+
   const openFileTab = useCallback(
     async (filePath: string, jumpLine?: number, jumpCol?: number) => {
       const normalized = filePath.replace(/\\/g, "/");
@@ -734,6 +903,29 @@ export function App() {
       }
     },
     [tabs, notify]
+  );
+
+  const openTaggedCollabFile = useCallback(
+    async (relPath: string) => {
+      const cleanRel = relPath.replace(/\\/g, "/").replace(/^\/+/, "");
+      if (collabSnapshot.mode === "guest") {
+        try {
+          await collabApi.requestFile(cleanRel);
+        } catch (err) {
+          notify(String(err));
+        }
+        return;
+      }
+      if (!workspacePath) {
+        notify("Open a project folder first.");
+        return;
+      }
+      const exact = workspaceFiles.find(
+        (f) => f.relativePath === cleanRel || f.path.endsWith(`/${cleanRel}`)
+      );
+      await openFileTab(exact ? exact.path : `${workspacePath}/${cleanRel}`);
+    },
+    [collabSnapshot.mode, workspacePath, workspaceFiles, openFileTab, notify]
   );
 
   const openDiffTab = useCallback(
@@ -1386,7 +1578,30 @@ export function App() {
       const target = tabs.find((t) => t.id === tabId);
       if (!target || target.kind !== "file") return;
       try {
+        if (target.isCollabRemote && target.collabRelPath) {
+          if (target.collabReadOnly) {
+            notify("У вас режим наблюдателя (только чтение).");
+            return;
+          }
+          await collabApi.sendDocUpdate(target.collabRelPath, target.content, true);
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === tabId
+                ? { ...t, savedContent: t.content, dirty: false }
+                : t
+            )
+          );
+          notify(`Synced & saved ${target.collabRelPath}`);
+          return;
+        }
+
         await fsApi.writeFile(target.path, target.content);
+        if (collabSnapshot.mode === "host" && workspacePath) {
+          const prefix = `${workspacePath.replace(/\\/g, "/").replace(/\/$/, "")}/`;
+          const norm = target.path.replace(/\\/g, "/");
+          const rel = norm.startsWith(prefix) ? norm.slice(prefix.length) : target.title;
+          void collabApi.sendDocUpdate(rel, target.content, true).catch(() => {});
+        }
         setTabs((prev) =>
           prev.map((t) =>
             t.id === tabId
@@ -1411,7 +1626,7 @@ export function App() {
         notify(String(err));
       }
     },
-    [tabs, notify, refreshGit, workspacePath, settings.lspEnabled]
+    [tabs, notify, refreshGit, workspacePath, settings.lspEnabled, collabSnapshot.mode]
   );
 
   useEffect(() => {
@@ -1720,6 +1935,8 @@ export function App() {
       ? "Settings"
       : activeTab?.kind === "guides"
       ? "Guides"
+      : activeTab?.kind === "browser"
+      ? "Browser"
       : "Plain Text";
 
   const gitChangesCount = gitStatus?.files.length ?? 0;
@@ -1740,16 +1957,23 @@ export function App() {
       terminalOpen={bottomPanelOpen}
       gitChangesCount={gitChangesCount}
       mcpConnectedCount={connectedMcpServers.length}
+      collabBadgeCount={unreadCollabChat}
+      collabActive={collabSnapshot.active}
+      browserActive={activeTab?.kind === "browser"}
       settingsActive={activeTab?.kind === "settings"}
       guidesActive={activeTab?.kind === "guides"}
       ideaMode={settings.ideMode === "idea"}
       pycharmMode={settings.ideMode === "pycharm"}
       language={settings.language}
-      onSelectView={handleSelectSidebar}
+      onSelectView={(view) => {
+        if (view === "collab") setUnreadCollabChat(0);
+        handleSelectSidebar(view);
+      }}
       onToggleTerminal={() => {
         setBottomPanelMode("terminal");
         setBottomPanelOpen((v) => !v);
       }}
+      onOpenBrowser={() => openBrowserTab()}
       onOpenFolder={() => void handleOpenFolder()}
       onOpenSettings={openSettingsTab}
       onOpenGuides={openGuidesTab}
@@ -1882,6 +2106,18 @@ export function App() {
               setSidebarView("ai");
               setSidebarOpen(true);
             }}
+            onNotify={notify}
+          />
+        )}
+        {sidebarView === "collab" && (
+          <CollabPanel
+            workspacePath={workspacePath}
+            workspaceFiles={workspaceFiles}
+            collab={collabSnapshot}
+            unreadChatCount={unreadCollabChat}
+            language={settings.language}
+            onClearUnread={() => setUnreadCollabChat(0)}
+            onOpenTaggedFile={(rel) => void openTaggedCollabFile(rel)}
             onNotify={notify}
           />
         )}
@@ -2376,6 +2612,8 @@ export function App() {
                       <Settings size={13} color="var(--accent)" />
                     ) : tab.kind === "guides" ? (
                       <BookOpen size={13} color="var(--accent)" />
+                    ) : tab.kind === "browser" ? (
+                      <Globe size={13} color="var(--accent)" />
                     ) : (
                       <FileIcon
                         name={tab.title}
@@ -2400,6 +2638,40 @@ export function App() {
                     )}
                   </div>
                 ))}
+
+                {activeTab?.kind === "file" &&
+                  /\.(html?|svg)$/i.test(activeTab.path) && (
+                    <div className="html-mode-switcher">
+                      {(
+                        [
+                          ["code", ui.langCode === "RU" ? "Код" : "Code"],
+                          ["split", "Split"],
+                          ["preview", ui.langCode === "RU" ? "Превью" : "Preview"],
+                        ] as const
+                      ).map(([modeId, lbl]) => {
+                        const cur = activeTab.htmlViewMode ?? "code";
+                        return (
+                          <button
+                            key={modeId}
+                            className={`html-mode-btn ${cur === modeId ? "active" : ""}`}
+                            onClick={() =>
+                              setTabs((prev) =>
+                                prev.map((t) =>
+                                  t.id === activeTab.id
+                                    ? { ...t, htmlViewMode: modeId }
+                                    : t
+                                )
+                              )
+                            }
+                            title="HTML Live Preview Mode"
+                          >
+                            {modeId === "preview" && <Eye size={11} />}
+                            <span>{lbl}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
               </div>
             )}
 
@@ -2702,6 +2974,12 @@ export function App() {
                   }}
                   onOpenFolder={() => void handleOpenFolder()}
                 />
+              ) : activeTab.kind === "browser" ? (
+                <BuiltInBrowser
+                  initialUrl={activeTab.browserUrl}
+                  initialHtmlSnapshot={browserSnapshotHtml}
+                  language={settings.language}
+                />
               ) : activeTab.kind === "diff" ? (
                 <DiffViewer
                   filePath={activeTab.path}
@@ -2709,6 +2987,72 @@ export function App() {
                   diff={activeTab.content}
                   language={settings.language}
                 />
+              ) : /\.(html?|svg)$/i.test(activeTab.path) &&
+                (activeTab.htmlViewMode ?? "code") !== "code" ? (
+                <div
+                  className={`html-split-container mode-${
+                    activeTab.htmlViewMode ?? "code"
+                  }`}
+                >
+                  {activeTab.htmlViewMode === "split" && (
+                    <div className="html-split-code">
+                      <CodeEditor
+                        tabId={activeTab.id}
+                        filePath={activeTab.path}
+                        workspacePath={workspacePath}
+                        content={activeTab.content}
+                        jumpLine={activeTab.jumpLine}
+                        jumpCol={activeTab.jumpCol}
+                        settings={settings}
+                        diagnostics={diagnosticsByFile[activeTab.path] ?? []}
+                        onChange={(value) => {
+                          setTabs((prev) =>
+                            prev.map((t) =>
+                              t.id === activeTab.id
+                                ? {
+                                    ...t,
+                                    content: value,
+                                    dirty: value !== t.savedContent,
+                                  }
+                                : t
+                            )
+                          );
+                          if (collabSnapshot.active) {
+                            const rel =
+                              activeTab.collabRelPath ??
+                              (workspacePath &&
+                              activeTab.path
+                                .replace(/\\/g, "/")
+                                .startsWith(
+                                  `${workspacePath.replace(/\\/g, "/").replace(/\/$/, "")}/`
+                                )
+                                ? activeTab.path
+                                    .replace(/\\/g, "/")
+                                    .slice(
+                                      workspacePath.replace(/\\/g, "/").replace(/\/$/, "")
+                                        .length + 1
+                                    )
+                                : activeTab.title);
+                            void collabApi.sendDocUpdate(rel, value, false).catch(() => {});
+                          }
+                        }}
+                        onSave={() => void saveTab(activeTab.id)}
+                        onCursorChange={(line, col) => setCursorPos({ line, col })}
+                        onSymbolsChange={setActiveSymbols}
+                        onGoToLocation={(p, l, c) => void openFileTab(p, l, c)}
+                      />
+                    </div>
+                  )}
+                  <div className="html-split-preview">
+                    <HtmlPreview
+                      filePath={activeTab.path}
+                      workspacePath={workspacePath}
+                      htmlContent={activeTab.content}
+                      language={settings.language}
+                      onOpenInBrowser={(url, snap) => openBrowserTab(url, snap)}
+                    />
+                  </div>
+                </div>
               ) : (
                 <CodeEditor
                   tabId={activeTab.id}
@@ -2731,6 +3075,24 @@ export function App() {
                           : t
                       )
                     );
+                    if (collabSnapshot.active) {
+                      const rel =
+                        activeTab.collabRelPath ??
+                        (workspacePath &&
+                        activeTab.path
+                          .replace(/\\/g, "/")
+                          .startsWith(
+                            `${workspacePath.replace(/\\/g, "/").replace(/\/$/, "")}/`
+                          )
+                          ? activeTab.path
+                              .replace(/\\/g, "/")
+                              .slice(
+                                workspacePath.replace(/\\/g, "/").replace(/\/$/, "")
+                                  .length + 1
+                              )
+                          : activeTab.title);
+                      void collabApi.sendDocUpdate(rel, value, false).catch(() => {});
+                    }
                   }}
                   onSave={() => void saveTab(activeTab.id)}
                   onCursorChange={(line, col) => setCursorPos({ line, col })}
@@ -2817,6 +3179,8 @@ export function App() {
             updateInfo?.updateAvailable ? updateInfo.latestVersion : null
           }
           proxyEnabled={Boolean(settings.proxy?.enabled && settings.proxy?.host)}
+          collabActive={collabSnapshot.active}
+          collabCount={collabSnapshot.participants.length}
           onSelectMode={(m) => toggleIdeMode(m)}
           onToggleLanguage={() =>
             updateSettings({
@@ -2835,6 +3199,12 @@ export function App() {
           onToggleTerminal={() => {
             setBottomPanelMode("terminal");
             setBottomPanelOpen((v) => !v);
+          }}
+          onOpenBrowser={() => openBrowserTab()}
+          onOpenCollab={() => {
+            setSidebarView("collab");
+            setSidebarOpen(true);
+            setUnreadCollabChat(0);
           }}
           onOpenProblems={() => {
             setBottomPanelMode("problems");

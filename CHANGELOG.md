@@ -4,6 +4,19 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-23
+
+### Added
+- **Live `.html` / `.htm` Preview (`src/components/HtmlPreview.tsx`, `src/App.tsx`, `src/styles.css`):**
+  - Added instant **Code | Split | Preview** mode switcher in the editor tab bar for `.html` / `.htm` / `.svg` files.
+  - Auto-inlines relative local `.css` stylesheets and `.js` scripts from the workspace, provides Desktop (`100%`), Tablet (`768px`), and Mobile (`375px`) responsive viewports, captures live `console.log` / runtime errors in a preview console drawer, and opens snapshots in the Built-in Browser.
+- **Built-in IDE Browser (`src/components/BuiltInBrowser.tsx`, `src-tauri/src/collab.rs`, `src/components/ActivityBar.tsx`, `src/components/StatusBar.tsx`):**
+  - Added full **Built-in Browser** tab (`kind: "browser"`) with URL bar, Back/Forward/Reload history, quick localhost/docs bookmarks, responsive viewports, **Live Frame** (`<iframe>`), **IDE Fetch** (`browser_fetch_preview` via Rust + IDE Proxy bypassing `X-Frame-Options`), and external launch button.
+- **Real-Time Team Collaboration with File ACL & Tagged Chat (`src-tauri/src/collab.rs`, `src/components/CollabPanel.tsx`, `src/styles.css`):**
+  - Built-in WebSocket **Host & Join** server (`collab_host_start`, `collab_join`, `collab_send_doc_update`, `collab_host_update_acl`, `collab_send_chat`, `collab_request_file`) for working together with friends or teammates in any IDE mode.
+  - **Granular File Access Control (ACL):** Host can share the **Entire Project** or **Only Selected Files / Folders**, set per-member **Editor / Viewer (Read-only)** roles, and assign custom per-person file access lists synced in real time.
+  - **Interactive Team Chat:** Supports `@person` mentions (with toast notifications) and `#file` tagging with autocomplete popup and quick buttons — clicking any tagged `#file` chip in chat opens that file immediately in the editor (locally for Host or remotely synced for Guests).
+
 ## [0.4.11] - 2026-12-23
 
 ### Fixed

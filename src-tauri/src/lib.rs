@@ -1,4 +1,5 @@
 mod ai;
+mod collab;
 mod fs_ops;
 mod git;
 mod java;
@@ -11,6 +12,7 @@ mod terminal;
 mod updater;
 
 use ai::AiState;
+use collab::CollabState;
 use java::JavaRunState;
 use lsp::LspState;
 use mcp::McpState;
@@ -27,6 +29,7 @@ pub fn run() {
         .manage(AiState::new())
         .manage(McpState::new())
         .manage(ProxyState::new())
+        .manage(CollabState::new())
         .manage(JavaRunState::new())
         .manage(PythonRunState::new())
         .invoke_handler(tauri::generate_handler![
@@ -82,6 +85,15 @@ pub fn run() {
             python::python_stop_run,
             proxy::proxy_apply_config,
             proxy::proxy_test_connection,
+            collab::collab_status,
+            collab::collab_stop,
+            collab::collab_host_start,
+            collab::collab_host_update_acl,
+            collab::collab_join,
+            collab::collab_request_file,
+            collab::collab_send_doc_update,
+            collab::collab_send_chat,
+            collab::browser_fetch_preview,
             updater::updater_current_version,
             updater::updater_check_github,
             updater::updater_download_and_install,

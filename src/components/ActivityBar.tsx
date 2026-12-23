@@ -4,12 +4,14 @@ import {
   Files,
   FolderOpen,
   GitBranch,
+  Globe,
   Package,
   Plug,
   Search,
   Settings,
   Sparkles,
   Terminal,
+  Users,
 } from "lucide-react";
 import type { SidebarView, UiLanguage } from "../types";
 import { getStrings } from "../utils/i18n";
@@ -20,6 +22,9 @@ interface ActivityBarProps {
   terminalOpen: boolean;
   gitChangesCount: number;
   mcpConnectedCount: number;
+  collabBadgeCount: number;
+  collabActive: boolean;
+  browserActive: boolean;
   settingsActive: boolean;
   guidesActive: boolean;
   ideaMode: boolean;
@@ -27,6 +32,7 @@ interface ActivityBarProps {
   language: UiLanguage;
   onSelectView: (view: SidebarView) => void;
   onToggleTerminal: () => void;
+  onOpenBrowser: () => void;
   onOpenFolder: () => void;
   onOpenSettings: () => void;
   onOpenGuides: () => void;
@@ -38,6 +44,9 @@ export function ActivityBar({
   terminalOpen,
   gitChangesCount,
   mcpConnectedCount,
+  collabBadgeCount,
+  collabActive,
+  browserActive,
   settingsActive,
   guidesActive,
   ideaMode,
@@ -45,6 +54,7 @@ export function ActivityBar({
   language,
   onSelectView,
   onToggleTerminal,
+  onOpenBrowser,
   onOpenFolder,
   onOpenSettings,
   onOpenGuides,
@@ -128,9 +138,28 @@ export function ActivityBar({
             <span className="activity-badge">{mcpConnectedCount}</span>
           )}
         </button>
+
+        <button
+          className={`activity-btn ${sidebarOpen && activeView === "collab" ? "active" : ""}`}
+          onClick={() => onSelectView("collab")}
+          title={s.collabTooltip}
+        >
+          <Users size={20} strokeWidth={1.75} color={collabActive ? "var(--green)" : undefined} />
+          {collabBadgeCount > 0 && (
+            <span className="activity-badge">{collabBadgeCount}</span>
+          )}
+        </button>
       </div>
 
       <div className="activity-group">
+        <button
+          className={`activity-btn ${browserActive ? "active" : ""}`}
+          onClick={onOpenBrowser}
+          title={s.browserTooltip}
+        >
+          <Globe size={20} strokeWidth={1.75} />
+        </button>
+
         <button
           className={`activity-btn ${terminalOpen ? "active" : ""}`}
           onClick={onToggleTerminal}
