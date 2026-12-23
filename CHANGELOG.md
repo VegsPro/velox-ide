@@ -4,6 +4,14 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.9] - 2026-12-23
+
+### Added
+- **IDE-Only Proxy Settings Tab (`src-tauri/src/proxy.rs`, `src/components/SettingsView.tsx`, `src/components/StatusBar.tsx`):**
+  - Added dedicated **Proxy (IDE Only)** tab in Settings so AI Agent, Ghost Text autocomplete, HTTP MCP servers, and GitHub Auto-Updater work reliably inside Velox IDE in any mode (`Standard`, `IDEA Java`, `PyCharm`) without modifying system OS proxy settings.
+  - Supports **SOCKS5H** (remote DNS over proxy — recommended for RF/blocked endpoints), **SOCKS5**, **HTTP**, and **HTTPS** with optional username/password authentication and `socks` support in `reqwest`.
+  - Includes quick presets (`v2rayN / Nekoray :10808`, `Clash / Mihomo :7890`, `SOCKS5H :1080`, `HTTP :3128`), smart full-URI parser (`socks5h://user:pass@host:port`), localhost/Ollama bypass (`bypassLocal`), subsystem scope toggles, Status Bar `Proxy` indicator, and live **Test Connection** tool (`OpenAI API`, `Anthropic Claude`, `Google Gemini`, `GitHub API`) with millisecond latency reporting.
+
 ## [0.4.8] - 2026-12-23
 
 ### Added

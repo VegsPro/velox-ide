@@ -9,6 +9,7 @@ import {
   Coffee,
   Download,
   GitBranch,
+  Globe,
   Layers,
   Settings,
   Terminal,
@@ -31,6 +32,7 @@ interface StatusBarProps {
   statusMessage: string | null;
   currentVersion: string;
   updateAvailableVersion: string | null;
+  proxyEnabled?: boolean;
   onSelectMode: (mode: IdeMode) => void;
   onToggleLanguage: () => void;
   onInstallOrCheckUpdate: () => void;
@@ -56,6 +58,7 @@ export function StatusBar({
   statusMessage,
   currentVersion,
   updateAvailableVersion,
+  proxyEnabled,
   onSelectMode,
   onToggleLanguage,
   onInstallOrCheckUpdate,
@@ -204,6 +207,17 @@ export function StatusBar({
         <span className="status-item">Spaces: {tabSize}</span>
         <span className="status-item">{languageLabel}</span>
         <span className="status-item">UTF-8</span>
+        {proxyEnabled && (
+          <button
+            className="status-item clickable"
+            onClick={onOpenSettings}
+            title="IDE Proxy Active (Click to configure)"
+            style={{ color: "var(--green)" }}
+          >
+            <Globe size={11} />
+            <span>Proxy</span>
+          </button>
+        )}
         <button
           className="status-item clickable"
           onClick={onToggleTerminal}

@@ -7,6 +7,8 @@ import type {
   JavaProjectInfo,
   LspServerInfo,
   McpServerSnapshot,
+  ProxySettings,
+  ProxyTestResult,
   PythonProjectInfo,
   QuickFileItem,
   SearchMatch,
@@ -272,6 +274,16 @@ export const pythonApi = {
     pythonPathOverride?: string | null;
   }) => invoke<string>("python_run_action", args),
   stopRun: (runId: string) => invoke<void>("python_stop_run", { runId }),
+};
+
+export const proxyApi = {
+  applyConfig: (config: ProxySettings) =>
+    invoke<void>("proxy_apply_config", { config }),
+  testConnection: (config: ProxySettings, testUrl?: string) =>
+    invoke<ProxyTestResult>("proxy_test_connection", {
+      config,
+      testUrl: testUrl || null,
+    }),
 };
 
 export const updaterApi = {

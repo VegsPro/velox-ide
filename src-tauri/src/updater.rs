@@ -1,11 +1,12 @@
 use futures_util::StreamExt;
-use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::Write;
 #[cfg(not(target_os = "android"))]
 use std::process::Command;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::proxy::{ProxyScope, ProxyState};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -116,11 +117,10 @@ pub fn updater_current_version() -> String {
 }
 
 #[tauri::command]
-pub async fn updater_check_github() -> Result<UpdateCheckResult, String> {
-    let client = Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| format!("Failed creating HTTP client: {e}"))?;
+pub async fn updater_check_github(
+    proxy_state: State<'_, ProxyState>,
+) -> Result<UpdateCheckResult, String> {
+    let client = proxy_state.build_client(ProxyScope::Updater, std::time::Duration::from_secs(15))?;
 
     let resp = client
         .get(GITHUB_RELEASES_LATEST_URL)
@@ -173,13 +173,11 @@ pub async fn updater_check_github() -> Result<UpdateCheckResult, String> {
 #[tauri::command]
 pub async fn updater_download_and_install(
     app: AppHandle,
+    proxy_state: State<'_, ProxyState>,
     download_url: String,
     asset_name: String,
 ) -> Result<(), String> {
-    let client = Client::builder()
-        .timeout(std::time::Duration::from_secs(300))
-        .build()
-        .map_err(|e| format!("Failed creating HTTP client: {e}"))?;
+    let client = proxy_state.build_client(ProxyScope::Updater, std::time::Duration::from_secs(300))?;
 
     let _ = app.emit(
         "updater-progress",

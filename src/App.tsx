@@ -19,7 +19,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
-import { fsApi, gitApi, javaApi, lspApi, mcpApi, pickWorkspaceFolder, pythonApi, updaterApi } from "./api/tauri";
+import { fsApi, gitApi, javaApi, lspApi, mcpApi, pickWorkspaceFolder, proxyApi, pythonApi, updaterApi } from "./api/tauri";
 import { ActivityBar } from "./components/ActivityBar";
 import { AiPanel } from "./components/AiPanel";
 import { CodeEditor } from "./components/CodeEditor";
@@ -263,6 +263,7 @@ export function App() {
     setSettings(next);
     applyThemeToDocument(next);
     applyCustomCssToDocument(next);
+    void proxyApi.applyConfig(next.proxy).catch(() => {});
     void persistSettings(next);
   }, []);
 
@@ -388,10 +389,11 @@ export function App() {
     onResize();
     mq.addEventListener("change", onResize);
 
-    void loadPersistedSettings().then((loaded) => {
+    void loadPersistedSettings().then(async (loaded) => {
       setSettings(loaded);
       applyThemeToDocument(loaded);
       applyCustomCssToDocument(loaded);
+      await proxyApi.applyConfig(loaded.proxy).catch(() => {});
       if (loaded.autoCheckUpdates) {
         void checkForUpdates(true);
       }
@@ -2813,6 +2815,7 @@ export function App() {
           updateAvailableVersion={
             updateInfo?.updateAvailable ? updateInfo.latestVersion : null
           }
+          proxyEnabled={Boolean(settings.proxy?.enabled && settings.proxy?.host)}
           onSelectMode={(m) => toggleIdeMode(m)}
           onToggleLanguage={() =>
             updateSettings({

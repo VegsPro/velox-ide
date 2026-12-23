@@ -4,6 +4,7 @@ mod git;
 mod java;
 mod lsp;
 mod mcp;
+mod proxy;
 mod python;
 mod settings;
 mod terminal;
@@ -13,6 +14,7 @@ use ai::AiState;
 use java::JavaRunState;
 use lsp::LspState;
 use mcp::McpState;
+use proxy::ProxyState;
 use python::PythonRunState;
 use terminal::PtyState;
 
@@ -24,6 +26,7 @@ pub fn run() {
         .manage(LspState::new())
         .manage(AiState::new())
         .manage(McpState::new())
+        .manage(ProxyState::new())
         .manage(JavaRunState::new())
         .manage(PythonRunState::new())
         .invoke_handler(tauri::generate_handler![
@@ -77,6 +80,8 @@ pub fn run() {
             python::python_create_project,
             python::python_run_action,
             python::python_stop_run,
+            proxy::proxy_apply_config,
+            proxy::proxy_test_connection,
             updater::updater_current_version,
             updater::updater_check_github,
             updater::updater_download_and_install,

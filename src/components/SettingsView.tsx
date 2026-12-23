@@ -4,6 +4,7 @@ import {
   Download,
   FileJson,
   FolderTree,
+  Globe,
   Image,
   Layout,
   Paintbrush,
@@ -11,11 +12,12 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldCheck,
   Sparkles,
   Terminal,
   Type,
 } from "lucide-react";
-import { lspApi, pickBackgroundImageFile, settingsApi } from "../api/tauri";
+import { lspApi, pickBackgroundImageFile, proxyApi, settingsApi } from "../api/tauri";
 import {
   CUSTOM_CSS_PRESETS,
   THEME_PRESETS,
@@ -27,6 +29,9 @@ import type {
   IconPackId,
   IdeMode,
   LspServerInfo,
+  ProxyProtocol,
+  ProxySettings,
+  ProxyTestResult,
   SidebarPosition,
   TerminalCursorStyle,
   TerminalThemeId,
@@ -61,6 +66,7 @@ type SettingsCategory =
   | "layout"
   | "terminal"
   | "ai"
+  | "proxy"
   | "lsp"
   | "updates"
   | "json";
@@ -157,6 +163,10 @@ export function SettingsView({
     JSON.stringify(settings, null, 2)
   );
   const [activeLsp, setActiveLsp] = useState<LspServerInfo[]>([]);
+  const [proxyUriDraft, setProxyUriDraft] = useState("");
+  const [proxyTestUrl, setProxyTestUrl] = useState("https://api.openai.com/v1/models");
+  const [proxyTesting, setProxyTesting] = useState(false);
+  const [proxyTestResult, setProxyTestResult] = useState<ProxyTestResult | null>(null);
 
   useEffect(() => {
     setJsonDraft(JSON.stringify(settings, null, 2));
@@ -172,6 +182,77 @@ export function SettingsView({
     value: VeloxSettings[K]
   ) => {
     onUpdateSettings({ ...settings, [key]: value });
+  };
+
+  const patchProxy = <K extends keyof ProxySettings>(
+    key: K,
+    value: ProxySettings[K]
+  ) => {
+    onUpdateSettings({
+      ...settings,
+      proxy: {
+        ...settings.proxy,
+        [key]: value,
+      },
+    });
+  };
+
+  const applyProxyUri = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    try {
+      const normalized = /^[a-zA-Z0-9]+:\/\//.test(trimmed)
+        ? trimmed
+        : `socks5h://${trimmed}`;
+      const u = new URL(normalized);
+      const protoRaw = u.protocol.replace(":", "").toLowerCase();
+      const protocol: ProxyProtocol =
+        protoRaw === "http" || protoRaw === "https" || protoRaw === "socks5"
+          ? protoRaw
+          : "socks5h";
+      const port = u.port
+        ? Number(u.port)
+        : protocol === "https"
+        ? 443
+        : protocol === "http"
+        ? 8080
+        : 1080;
+      onUpdateSettings({
+        ...settings,
+        proxy: {
+          ...settings.proxy,
+          enabled: true,
+          protocol,
+          host: u.hostname,
+          port,
+          username: decodeURIComponent(u.username || ""),
+          password: decodeURIComponent(u.password || ""),
+        },
+      });
+      setProxyTestResult(null);
+      onNotify(`Прокси применён: ${protocol}://${u.hostname}:${port}`);
+    } catch {
+      onNotify("Неверный формат URI прокси (пример: socks5h://127.0.0.1:10808)");
+    }
+  };
+
+  const runProxyTest = async () => {
+    setProxyTesting(true);
+    setProxyTestResult(null);
+    try {
+      const res = await proxyApi.testConnection(settings.proxy, proxyTestUrl);
+      setProxyTestResult(res);
+    } catch (err) {
+      setProxyTestResult({
+        ok: false,
+        status: null,
+        latencyMs: 0,
+        proxyUsed: "",
+        message: String(err),
+      });
+    } finally {
+      setProxyTesting(false);
+    }
   };
 
   const applyJsonDraft = () => {
@@ -220,6 +301,7 @@ export function SettingsView({
     { id: "layout", label: s.catLayout, icon: <Layout size={15} /> },
     { id: "terminal", label: s.catTerminal, icon: <Terminal size={15} /> },
     { id: "ai", label: s.catAi, icon: <Sparkles size={15} /> },
+    { id: "proxy", label: s.catProxy, icon: <Globe size={15} /> },
     { id: "lsp", label: s.catLsp, icon: <Cpu size={15} /> },
     { id: "updates", label: s.catUpdates, icon: <Download size={15} /> },
     { id: "json", label: s.catJson, icon: <FileJson size={15} /> },
@@ -1547,6 +1629,298 @@ export function SettingsView({
                       patch("aiFimDelayMs", Number(e.target.value))
                     }
                   />
+                </div>
+              </section>
+            )}
+
+          {(q || category === "proxy") &&
+            matchesFilter("proxy", "прокси", "socks", "socks5", "http", "vpn", "рф", "openai", "claude") && (
+              <section className="settings-section">
+                <div className="settings-section-head">
+                  <h3>Прокси (только внутри Velox IDE)</h3>
+                  <label className="inline-check">
+                    <input
+                      type="checkbox"
+                      checked={settings.proxy.enabled}
+                      onChange={(e) => patchProxy("enabled", e.target.checked)}
+                    />
+                    <span>Включить прокси в IDE</span>
+                  </label>
+                </div>
+
+                <p className="setting-desc" style={{ maxWidth: "none", marginBottom: 14 }}>
+                  Работает изолированно <strong>только внутри Velox IDE</strong> (в обычном режиме, IDEA Java и PyCharm) — системный прокси Windows/Linux/Android не изменяется. Поддерживает HTTP, HTTPS и SOCKS5H (DNS через прокси для работы OpenAI, Anthropic, Gemini и GitHub из РФ).
+                </p>
+
+                <div className="preset-row" style={{ marginBottom: 14 }}>
+                  <button
+                    className="secondary-btn"
+                    onClick={() => {
+                      onUpdateSettings({
+                        ...settings,
+                        proxy: {
+                          ...settings.proxy,
+                          enabled: true,
+                          protocol: "socks5h",
+                          host: "127.0.0.1",
+                          port: 10808,
+                        },
+                      });
+                      setProxyTestResult(null);
+                    }}
+                  >
+                    v2rayN / Nekoray (127.0.0.1:10808)
+                  </button>
+                  <button
+                    className="secondary-btn"
+                    onClick={() => {
+                      onUpdateSettings({
+                        ...settings,
+                        proxy: {
+                          ...settings.proxy,
+                          enabled: true,
+                          protocol: "http",
+                          host: "127.0.0.1",
+                          port: 7890,
+                        },
+                      });
+                      setProxyTestResult(null);
+                    }}
+                  >
+                    Clash / Mihomo (127.0.0.1:7890)
+                  </button>
+                  <button
+                    className="secondary-btn"
+                    onClick={() => {
+                      onUpdateSettings({
+                        ...settings,
+                        proxy: {
+                          ...settings.proxy,
+                          enabled: true,
+                          protocol: "socks5h",
+                          host: "127.0.0.1",
+                          port: 1080,
+                        },
+                      });
+                      setProxyTestResult(null);
+                    }}
+                  >
+                    SOCKS5H (127.0.0.1:1080)
+                  </button>
+                  <button
+                    className="secondary-btn"
+                    onClick={() => {
+                      onUpdateSettings({
+                        ...settings,
+                        proxy: {
+                          ...settings.proxy,
+                          enabled: true,
+                          protocol: "http",
+                          host: "127.0.0.1",
+                          port: 3128,
+                        },
+                      });
+                      setProxyTestResult(null);
+                    }}
+                  >
+                    HTTP (127.0.0.1:3128)
+                  </button>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Быстрая вставка URL прокси</div>
+                    <div className="setting-desc">
+                      Вставьте строку вида <code>socks5h://user:pass@1.2.3.4:1080</code> и нажмите Применить.
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <input
+                      type="text"
+                      className="setting-text-input"
+                      placeholder="socks5h://user:pass@host:port"
+                      value={proxyUriDraft}
+                      onChange={(e) => setProxyUriDraft(e.target.value)}
+                    />
+                    <button
+                      className="secondary-btn"
+                      disabled={!proxyUriDraft.trim()}
+                      onClick={() => applyProxyUri(proxyUriDraft)}
+                    >
+                      Применить
+                    </button>
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Протокол</div>
+                    <div className="setting-desc">
+                      <code>socks5h</code> передаёт DNS-запросы через прокси (лучше для обхода блокировок).
+                    </div>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={settings.proxy.protocol}
+                    onChange={(e) =>
+                      patchProxy("protocol", e.target.value as ProxyProtocol)
+                    }
+                  >
+                    <option value="socks5h">SOCKS5H (DNS через прокси — рек. для РФ)</option>
+                    <option value="socks5">SOCKS5</option>
+                    <option value="http">HTTP</option>
+                    <option value="https">HTTPS</option>
+                  </select>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Хост и порт прокси</div>
+                    <div className="setting-desc">
+                      IP-адрес или домен прокси-сервера и порт.
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input
+                      type="text"
+                      className="setting-text-input"
+                      placeholder="127.0.0.1"
+                      value={settings.proxy.host}
+                      onChange={(e) => patchProxy("host", e.target.value)}
+                    />
+                    <input
+                      type="number"
+                      className="setting-number-input"
+                      min={1}
+                      max={65535}
+                      value={settings.proxy.port}
+                      onChange={(e) =>
+                        patchProxy("port", Math.max(1, Math.min(65535, Number(e.target.value) || 1080)))
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Логин (опционально)</div>
+                    <div className="setting-desc">
+                      Имя пользователя, если прокси требует авторизацию.
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    className="setting-text-input"
+                    placeholder="Оставьте пустым, если без логина"
+                    value={settings.proxy.username}
+                    onChange={(e) => patchProxy("username", e.target.value)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Пароль (опционально)</div>
+                    <div className="setting-desc">
+                      Пароль для авторизации на прокси-сервере.
+                    </div>
+                  </div>
+                  <input
+                    type="password"
+                    className="setting-text-input"
+                    placeholder="••••••••"
+                    value={settings.proxy.password}
+                    onChange={(e) => patchProxy("password", e.target.value)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">
+                      Обходить локальные адреса (localhost / Ollama)
+                    </div>
+                    <div className="setting-desc">
+                      Не отправлять трафик на <code>127.0.0.1</code> и <code>localhost</code> через прокси (чтобы локальная Ollama работала напрямую).
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.proxy.bypassLocal}
+                    onChange={(e) => patchProxy("bypassLocal", e.target.checked)}
+                  />
+                </div>
+
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">Куда применять прокси внутри IDE</div>
+                    <div className="setting-desc">
+                      Выберите подсистемы Velox IDE, которые должны ходить через прокси.
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <label className="inline-check">
+                      <input
+                        type="checkbox"
+                        checked={settings.proxy.scopeAi}
+                        onChange={(e) => patchProxy("scopeAi", e.target.checked)}
+                      />
+                      <span>ИИ-агент и автодополнение (OpenAI, Anthropic, Gemini)</span>
+                    </label>
+                    <label className="inline-check">
+                      <input
+                        type="checkbox"
+                        checked={settings.proxy.scopeMcp}
+                        onChange={(e) => patchProxy("scopeMcp", e.target.checked)}
+                      />
+                      <span>MCP-серверы (HTTP / SSE)</span>
+                    </label>
+                    <label className="inline-check">
+                      <input
+                        type="checkbox"
+                        checked={settings.proxy.scopeUpdater}
+                        onChange={(e) => patchProxy("scopeUpdater", e.target.checked)}
+                      />
+                      <span>Обновления GitHub (проверка и загрузка)</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="update-status-card" style={{ marginTop: 14 }}>
+                  <div className="update-status-top">
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <ShieldCheck size={16} color={settings.proxy.enabled ? "var(--green)" : "var(--text-muted)"} />
+                      <strong>Проверка соединения</strong>
+                      <select
+                        className="select-input"
+                        value={proxyTestUrl}
+                        onChange={(e) => setProxyTestUrl(e.target.value)}
+                      >
+                        <option value="https://api.openai.com/v1/models">OpenAI API</option>
+                        <option value="https://api.anthropic.com/v1/messages">Anthropic Claude API</option>
+                        <option value="https://generativelanguage.googleapis.com/v1beta/openai/models">Google Gemini API</option>
+                        <option value="https://api.github.com">GitHub API</option>
+                      </select>
+                    </div>
+                    <button
+                      className="primary-btn"
+                      disabled={proxyTesting}
+                      onClick={() => void runProxyTest()}
+                    >
+                      <RefreshCw size={13} />
+                      <span>{proxyTesting ? "Проверка..." : "Проверить прокси"}</span>
+                    </button>
+                  </div>
+                  {proxyTestResult && (
+                    <div
+                      className={proxyTestResult.ok ? "setting-desc" : "update-error-text"}
+                      style={{
+                        color: proxyTestResult.ok ? "var(--green)" : undefined,
+                        maxWidth: "none",
+                      }}
+                    >
+                      {proxyTestResult.ok ? "✓ " : "✕ "}
+                      {proxyTestResult.message} ({proxyTestResult.proxyUsed})
+                    </div>
+                  )}
                 </div>
               </section>
             )}

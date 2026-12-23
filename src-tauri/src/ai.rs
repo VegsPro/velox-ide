@@ -10,22 +10,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 
+use crate::proxy::{ProxyScope, ProxyState};
+
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
 pub struct AiState {
-    client: Client,
     cancellations: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
 impl AiState {
     pub fn new() -> Self {
-        let client = Client::builder()
-            .timeout(Duration::from_secs(120))
-            .build()
-            .unwrap_or_else(|_| Client::new());
         Self {
-            client,
             cancellations: Mutex::new(HashMap::new()),
         }
     }
@@ -82,8 +78,10 @@ pub fn ai_chat_cancel(state: State<'_, AiState>, request_id: String) -> Result<(
 pub async fn ai_chat_stream(
     app: AppHandle,
     state: State<'_, AiState>,
+    proxy_state: State<'_, ProxyState>,
     req: AiChatRequest,
 ) -> Result<(), String> {
+    let client = proxy_state.build_client(ProxyScope::Ai, Duration::from_secs(120))?;
     let cancel_flag = Arc::new(AtomicBool::new(false));
     {
         let mut map = state
@@ -93,7 +91,6 @@ pub async fn ai_chat_stream(
         map.insert(req.request_id.clone(), Arc::clone(&cancel_flag));
     }
 
-    let client = state.client.clone();
     let request_id = req.request_id.clone();
 
     let result = if req.provider == "anthropic" {
@@ -494,10 +491,10 @@ pub struct FimRequest {
 
 #[tauri::command]
 pub async fn ai_complete_fim(
-    state: State<'_, AiState>,
+    proxy_state: State<'_, ProxyState>,
     req: FimRequest,
 ) -> Result<String, String> {
-    let client = state.client.clone();
+    let client = proxy_state.build_client(ProxyScope::Ai, Duration::from_secs(30))?;
     let base = req.base_url.trim_end_matches('/');
 
     let prompt = format!(

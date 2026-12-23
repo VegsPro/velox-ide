@@ -178,6 +178,28 @@ export type SidebarPosition = "left" | "right";
 export type FolderArrowStyle = "chevron" | "plusminus" | "none";
 export type TerminalCursorStyle = "block" | "underline" | "bar";
 export type TerminalThemeId = "sync" | "midnight" | "matrix" | "solarized";
+export type ProxyProtocol = "socks5h" | "socks5" | "http" | "https";
+
+export interface ProxySettings {
+  enabled: boolean;
+  protocol: ProxyProtocol;
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  bypassLocal: boolean;
+  scopeAi: boolean;
+  scopeMcp: boolean;
+  scopeUpdater: boolean;
+}
+
+export interface ProxyTestResult {
+  ok: boolean;
+  status: number | null;
+  latencyMs: number;
+  proxyUsed: string;
+  message: string;
+}
 
 export interface LspServerConfig {
   command: string;
@@ -282,6 +304,7 @@ export interface VeloxSettings {
   aiAutoApproveSafeTools: boolean;
 
   mcpServers: McpServerConfig[];
+  proxy: ProxySettings;
   autoCheckUpdates: boolean;
 }
 

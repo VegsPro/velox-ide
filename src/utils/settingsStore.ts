@@ -102,6 +102,18 @@ export const DEFAULT_SETTINGS: VeloxSettings = {
   aiAutoApproveSafeTools: true,
 
   mcpServers: [],
+  proxy: {
+    enabled: false,
+    protocol: "socks5h",
+    host: "127.0.0.1",
+    port: 10808,
+    username: "",
+    password: "",
+    bypassLocal: true,
+    scopeAi: true,
+    scopeMcp: true,
+    scopeUpdater: true,
+  },
   autoCheckUpdates: true,
 };
 
@@ -115,6 +127,10 @@ export function mergeSettings(
     lspServers: {
       ...DEFAULT_SETTINGS.lspServers,
       ...(partial.lspServers ?? {}),
+    },
+    proxy: {
+      ...DEFAULT_SETTINGS.proxy,
+      ...(partial.proxy ?? {}),
     },
     mcpServers: Array.isArray(partial.mcpServers)
       ? partial.mcpServers

@@ -10,6 +10,8 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 use tauri::State;
 
+use crate::proxy::{ProxyScope, ProxyState};
+
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
@@ -34,17 +36,12 @@ struct McpConnection {
 }
 
 pub struct McpState {
-    http_client: Client,
     servers: Mutex<HashMap<String, Arc<McpConnection>>>,
 }
 
 impl McpState {
     pub fn new() -> Self {
         Self {
-            http_client: Client::builder()
-                .timeout(Duration::from_secs(30))
-                .build()
-                .unwrap_or_else(|_| Client::new()),
             servers: Mutex::new(HashMap::new()),
         }
     }
@@ -244,9 +241,10 @@ async fn send_mcp_notification(
 #[tauri::command]
 pub async fn mcp_connect(
     state: State<'_, McpState>,
+    proxy_state: State<'_, ProxyState>,
     args: McpConnectArgs,
 ) -> Result<McpServerSnapshot, String> {
-    let client = state.http_client.clone();
+    let client = proxy_state.build_client(ProxyScope::Mcp, Duration::from_secs(30))?;
 
     // Disconnect previous instance with the same ID if present
     let prev = {
@@ -457,6 +455,7 @@ pub fn mcp_list_servers(state: State<'_, McpState>) -> Result<Vec<McpServerSnaps
 #[tauri::command]
 pub async fn mcp_call_tool(
     state: State<'_, McpState>,
+    proxy_state: State<'_, ProxyState>,
     server_id: String,
     tool_name: String,
     arguments: Value,
@@ -471,7 +470,7 @@ pub async fn mcp_call_tool(
             .cloned()
             .ok_or_else(|| format!("MCP server not connected: {server_id}"))?
     };
-    let client = state.http_client.clone();
+    let client = proxy_state.build_client(ProxyScope::Mcp, Duration::from_secs(30))?;
     send_mcp_request(
         &client,
         &conn,
@@ -487,6 +486,7 @@ pub async fn mcp_call_tool(
 #[tauri::command]
 pub async fn mcp_read_resource(
     state: State<'_, McpState>,
+    proxy_state: State<'_, ProxyState>,
     server_id: String,
     uri: String,
 ) -> Result<Value, String> {
@@ -500,6 +500,6 @@ pub async fn mcp_read_resource(
             .cloned()
             .ok_or_else(|| format!("MCP server not connected: {server_id}"))?
     };
-    let client = state.http_client.clone();
+    let client = proxy_state.build_client(ProxyScope::Mcp, Duration::from_secs(30))?;
     send_mcp_request(&client, &conn, "resources/read", json!({ "uri": uri })).await
 }

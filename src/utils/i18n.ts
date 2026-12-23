@@ -170,6 +170,7 @@ export interface IdeStrings {
   catLayout: string;
   catTerminal: string;
   catAi: string;
+  catProxy: string;
   catLsp: string;
   catUpdates: string;
   catJson: string;
@@ -334,6 +335,7 @@ const EN_STRINGS: IdeStrings = {
   catLayout: "Mode, Language & Layout",
   catTerminal: "Terminal",
   catAi: "AI & Autocomplete",
+  catProxy: "Proxy (IDE Only)",
   catLsp: "LSP & Intelligence",
   catUpdates: "GitHub Updates",
   catJson: "settings.json",
@@ -498,6 +500,7 @@ const RU_STRINGS: IdeStrings = {
   catLayout: "Язык, режим и панели",
   catTerminal: "Терминал",
   catAi: "ИИ-агент и автодополнение",
+  catProxy: "Прокси (только IDE)",
   catLsp: "LSP и анализ кода",
   catUpdates: "Обновления GitHub",
   catJson: "settings.json",
