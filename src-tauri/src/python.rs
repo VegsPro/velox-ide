@@ -221,6 +221,15 @@ try:
                 break
 except Exception:
     pass
+if not pip_ver:
+    try:
+        pip_ver = md.version('pip')
+    except Exception:
+        try:
+            import pip as _pip
+            pip_ver = getattr(_pip, '__version__', 'installed')
+        except Exception:
+            pip_ver = None
 print(json.dumps({
     'ver': f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}',
     'exe': sys.executable,

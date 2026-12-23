@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::Write;
 #[cfg(not(target_os = "android"))]
 use std::process::Command;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -53,6 +53,14 @@ struct UpdaterProgressEvent {
     total: u64,
     percent: f32,
     stage: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AndroidUpdateReadyEvent {
+    file_path: String,
+    file_name: String,
+    download_url: String,
 }
 
 fn parse_semver(raw: &str) -> (u64, u64, u64) {
@@ -197,7 +205,11 @@ pub async fn updater_download_and_install(
     let total = resp.content_length().unwrap_or(0);
     let safe_name = asset_name
         .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
-    let update_dir = std::env::temp_dir().join("velox-ide-updates");
+    let base_temp = app
+        .path()
+        .app_cache_dir()
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let update_dir = base_temp.join("velox-ide-updates");
     fs::create_dir_all(&update_dir)
         .map_err(|e| format!("Failed creating temp update directory: {e}"))?;
     let installer_path = update_dir.join(&safe_name);
@@ -314,11 +326,16 @@ pub async fn updater_download_and_install(
 
     #[cfg(target_os = "android")]
     {
-        let _ = installer_path;
-        return Err(
-            "APK скачан. На Android установите обновление через ссылку на релиз GitHub или браузер."
-                .to_string(),
+        let file_path_str = installer_path.to_string_lossy().to_string();
+        let _ = app.emit(
+            "updater-android-ready",
+            AndroidUpdateReadyEvent {
+                file_path: file_path_str,
+                file_name: safe_name,
+                download_url,
+            },
         );
+        return Ok(());
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android")))]

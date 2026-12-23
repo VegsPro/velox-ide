@@ -784,6 +784,26 @@ export const CUSTOM_CSS_PRESETS: Array<{
   background: #04395e !important;
   color: #ffffff !important;
 }
+.idea-run-select,
+.idea-text-btn,
+.idea-vcs-btn,
+.idea-search-btn,
+.idea-goal-btn,
+.ai-chat-trigger {
+  background: #252526 !important;
+  border-color: #3c3c3c !important;
+  border-radius: 2px !important;
+  color: #cccccc !important;
+}
+.idea-text-btn:hover:not(:disabled),
+.idea-vcs-btn:hover:not(:disabled),
+.idea-search-btn:hover:not(:disabled),
+.idea-goal-btn:hover:not(:disabled),
+.ai-chat-trigger:hover {
+  background: #2a2d2e !important;
+  border-color: #0078d4 !important;
+  color: #ffffff !important;
+}
 .status-item {
   height: 22px !important;
   padding: 0 6px !important;

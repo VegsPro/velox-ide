@@ -4,6 +4,22 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.8] - 2026-12-23
+
+### Added
+- **Persistent Switchable AI Chat Sessions (`src/components/AiPanel.tsx`, `src/styles.css`):**
+  - AI Agent & Ask conversations now auto-save to `localStorage` (`velox.aiChatSessions.v1`) and survive IDE restarts.
+  - Added `+` New Chat button and interactive **Saved Chats** dropdown drawer with auto-generated titles, mode (`AGENT` / `ASK`), message counter, timestamps, instant chat switching, and individual delete buttons.
+- **Smooth Animations Everywhere (`src/styles.css`):**
+  - Added GPU-accelerated `cubic-bezier(0.16, 1, 0.3, 1)` entrance animations and transitions for modals, Status Bar mode menu, sidebar panels, AI chat messages/history drawer, update banners, tabs, buttons, and cards (respecting `prefers-reduced-motion`).
+
+### Fixed
+- **Android 15 In-App APK Auto-Updater (`src-tauri/src/updater.rs`, `.github/workflows/build.yml`, `src/App.tsx`, `src/components/SettingsView.tsx`):**
+  - Fixed Android update failure (`updater-android-ready` event + `app.path().app_cache_dir()` + native Kotlin `VeloxAndroidUpdater` JS bridge using `FileProvider` & `REQUEST_INSTALL_PACKAGES` permission flow + `onResume` auto-resume + external browser fallback).
+- **PyCharm Python Env Panel & Toolbar Layout (`src/styles.css`, `src-tauri/src/python.rs`, `src/themes.ts`):**
+  - Fixed glued buttons (`.idea-goals-grid`, `.idea-custom-task`), glued script/package labels (`main.pymain`, `aiofiles23.2.1` -> clean stacked `.idea-entry-row` / `.idea-dep-row` with gaps), and overflowing/overlapping PyCharm top toolbar controls (`.idea-toolbar`, `.idea-run-widget`, `.idea-text-btn`, `.idea-search-btn`).
+  - Fixed `pip` version detection when >80 packages are installed in Python environments.
+
 ## [0.4.7] - 2026-12-22
 
 ### Added

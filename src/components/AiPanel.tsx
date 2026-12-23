@@ -3,8 +3,12 @@ import { listen } from "@tauri-apps/api/event";
 import {
   Bot,
   Check,
+  ChevronDown,
   FileCode2,
+  History,
+  MessageSquare,
   Paperclip,
+  Plus,
   Send,
   Settings,
   Sparkles,
@@ -41,6 +45,61 @@ interface ChatMessage {
   role: "user" | "assistant" | "tool";
   content: string;
   toolName?: string;
+}
+
+interface AiChatSession {
+  id: string;
+  title: string;
+  mode: "agent" | "ask";
+  updatedAt: number;
+  messages: ChatMessage[];
+}
+
+const AI_SESSIONS_STORAGE_KEY = "velox.aiChatSessions.v1";
+const AI_ACTIVE_CHAT_STORAGE_KEY = "velox.aiActiveChatId.v1";
+
+function createEmptySession(mode: "agent" | "ask" = "agent"): AiChatSession {
+  return {
+    id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: "",
+    mode,
+    updatedAt: Date.now(),
+    messages: [],
+  };
+}
+
+function loadStoredSessions(): { sessions: AiChatSession[]; activeId: string } {
+  try {
+    const raw = localStorage.getItem(AI_SESSIONS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as AiChatSession[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const storedActive = localStorage.getItem(AI_ACTIVE_CHAT_STORAGE_KEY);
+        const activeId =
+          storedActive && parsed.some((s) => s.id === storedActive)
+            ? storedActive
+            : parsed[0].id;
+        return { sessions: parsed, activeId };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const initial = createEmptySession();
+  return { sessions: [initial], activeId: initial.id };
+}
+
+function saveStoredSessions(sessions: AiChatSession[], activeId: string): void {
+  try {
+    const trimmed = sessions.slice(0, 40).map((s) => ({
+      ...s,
+      messages: s.messages.slice(-100),
+    }));
+    localStorage.setItem(AI_SESSIONS_STORAGE_KEY, JSON.stringify(trimmed));
+    localStorage.setItem(AI_ACTIVE_CHAT_STORAGE_KEY, activeId);
+  } catch {
+    // ignore quota errors
+  }
 }
 
 interface PendingCommandApproval {
@@ -161,18 +220,110 @@ export function AiPanel({
   onFileModified,
   onNotify,
 }: AiPanelProps) {
-  const [mode, setMode] = useState<"agent" | "ask">("agent");
+  const initialStore = useRef(loadStoredSessions());
+  const [sessions, setSessions] = useState<AiChatSession[]>(
+    () => initialStore.current.sessions
+  );
+  const [activeChatId, setActiveChatId] = useState<string>(
+    () => initialStore.current.activeId
+  );
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  const activeSession =
+    sessions.find((s) => s.id === activeChatId) ?? sessions[0];
+  const mode = activeSession?.mode ?? "agent";
+  const messages = activeSession?.messages ?? [];
+
+  const setMessages = (
+    updater: ChatMessage[] | ((prev: ChatMessage[]) => ChatMessage[])
+  ) => {
+    setSessions((prevSessions) => {
+      const targetId = activeChatIdRef.current;
+      return prevSessions.map((sess) => {
+        if (sess.id !== targetId) return sess;
+        const nextMsgs =
+          typeof updater === "function" ? updater(sess.messages) : updater;
+        const firstUser = nextMsgs.find((m) => m.role === "user");
+        const autoTitle =
+          sess.title ||
+          (firstUser
+            ? firstUser.content.replace(/\s+/g, " ").trim().slice(0, 44)
+            : "");
+        return {
+          ...sess,
+          title: autoTitle,
+          updatedAt: Date.now(),
+          messages: nextMsgs,
+        };
+      });
+    });
+  };
+
+  const setMode = (nextMode: "agent" | "ask") => {
+    setSessions((prev) =>
+      prev.map((sess) =>
+        sess.id === activeChatId ? { ...sess, mode: nextMode } : sess
+      )
+    );
+  };
+
   const [input, setInput] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [attachments, setAttachments] = useState<
     Array<{ label: string; content: string }>
   >([]);
   const [running, setRunning] = useState(false);
   const [approval, setApproval] = useState<PendingCommandApproval | null>(null);
 
+  const activeChatIdRef = useRef<string>(activeChatId);
+  activeChatIdRef.current = activeChatId;
   const activeRequestIdRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    saveStoredSessions(sessions, activeChatId);
+  }, [sessions, activeChatId]);
+
+  const handleNewChat = () => {
+    if (running) return;
+    const fresh = createEmptySession(mode);
+    setSessions((prev) => [fresh, ...prev]);
+    setActiveChatId(fresh.id);
+    activeChatIdRef.current = fresh.id;
+    setHistoryOpen(false);
+  };
+
+  const handleSelectChat = (id: string) => {
+    if (running) {
+      onNotify(
+        settings.language === "ru"
+          ? "Дождитесь завершения ответа или остановите генерацию."
+          : "Wait for response or stop generation before switching chats."
+      );
+      return;
+    }
+    setActiveChatId(id);
+    activeChatIdRef.current = id;
+    setHistoryOpen(false);
+  };
+
+  const handleDeleteChat = (id: string) => {
+    if (running && id === activeChatId) return;
+    setSessions((prev) => {
+      const filtered = prev.filter((s) => s.id !== id);
+      if (filtered.length === 0) {
+        const fresh = createEmptySession(mode);
+        setActiveChatId(fresh.id);
+        activeChatIdRef.current = fresh.id;
+        return [fresh];
+      }
+      if (id === activeChatId) {
+        setActiveChatId(filtered[0].id);
+        activeChatIdRef.current = filtered[0].id;
+      }
+      return filtered;
+    });
+  };
 
   useEffect(() => {
     if (pendingAttachments.length > 0) {
@@ -551,8 +702,36 @@ export function AiPanel({
         <div className="sidebar-actions">
           <button
             className="icon-btn"
+            title={settings.language === "ru" ? "Новый чат" : "New Chat"}
+            onClick={handleNewChat}
+            disabled={running}
+          >
+            <Plus size={14} />
+          </button>
+          <button
+            className={`icon-btn ${historyOpen ? "active" : ""}`}
+            title={
+              settings.language === "ru"
+                ? `История чатов (${sessions.length})`
+                : `Chat History (${sessions.length})`
+            }
+            onClick={() => setHistoryOpen((v) => !v)}
+          >
+            <History size={13} />
+          </button>
+          <button
+            className="icon-btn"
             title={s.aiClearChat}
-            onClick={() => setMessages([])}
+            onClick={() => {
+              if (running) return;
+              setSessions((prev) =>
+                prev.map((sess) =>
+                  sess.id === activeChatId
+                    ? { ...sess, title: "", messages: [], updatedAt: Date.now() }
+                    : sess
+                )
+              );
+            }}
           >
             <Trash2 size={13} />
           </button>
@@ -565,6 +744,84 @@ export function AiPanel({
           </button>
         </div>
       </div>
+
+      <div className="ai-chat-bar">
+        <button
+          className="ai-chat-trigger"
+          onClick={() => setHistoryOpen((v) => !v)}
+          title={
+            settings.language === "ru"
+              ? "Переключить сохранённый чат"
+              : "Switch saved chat"
+          }
+        >
+          <MessageSquare size={12} />
+          <span className="ai-chat-trigger-title">
+            {activeSession?.title ||
+              (settings.language === "ru" ? "Новый чат" : "New Chat")}
+          </span>
+          <span className="ai-chat-count">{sessions.length}</span>
+          <ChevronDown
+            size={12}
+            style={{
+              transform: historyOpen ? "rotate(180deg)" : "rotate(0deg)",
+              transition: "transform 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
+            }}
+          />
+        </button>
+      </div>
+
+      {historyOpen && (
+        <div className="ai-history-drawer">
+          <div className="ai-history-head">
+            <span>
+              {settings.language === "ru"
+                ? `Сохранённые чаты (${sessions.length})`
+                : `Saved Chats (${sessions.length})`}
+            </span>
+            <button className="secondary-btn mini" onClick={handleNewChat} disabled={running}>
+              <Plus size={11} />
+              <span>{settings.language === "ru" ? "Новый" : "New"}</span>
+            </button>
+          </div>
+          <div className="ai-history-list">
+            {sessions.map((sess) => {
+              const active = sess.id === activeChatId;
+              const label =
+                sess.title ||
+                (settings.language === "ru" ? "Новый чат" : "New Chat");
+              const timeStr = new Date(sess.updatedAt).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              });
+              return (
+                <div
+                  key={sess.id}
+                  className={`ai-history-item ${active ? "active" : ""}`}
+                >
+                  <button
+                    className="ai-history-select"
+                    onClick={() => handleSelectChat(sess.id)}
+                  >
+                    <strong>{label}</strong>
+                    <span className="ai-history-meta">
+                      {sess.mode.toUpperCase()} · {sess.messages.length}{" "}
+                      {settings.language === "ru" ? "сообщ." : "msgs"} · {timeStr}
+                    </span>
+                  </button>
+                  <button
+                    className="icon-btn"
+                    title={settings.language === "ru" ? "Удалить чат" : "Delete chat"}
+                    onClick={() => handleDeleteChat(sess.id)}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="ai-meta-bar">
         <div className="ai-mode-switch">

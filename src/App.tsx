@@ -332,10 +332,35 @@ export function App() {
 
   useEffect(() => {
     let unlistenProg: (() => void) | undefined;
+    let unlistenAndroidReady: (() => void) | undefined;
     void listen<UpdaterProgressEvent>("updater-progress", (ev) => {
       setUpdateProgress(ev.payload);
     }).then((fn) => {
       unlistenProg = fn;
+    });
+    void listen<{ filePath: string; fileName: string; downloadUrl: string }>(
+      "updater-android-ready",
+      (ev) => {
+        setUpdateProgress(null);
+        const bridge = (
+          window as unknown as {
+            VeloxAndroidUpdater?: {
+              installApk?: (pathOrName: string) => void;
+              openUrl?: (url: string) => void;
+            };
+          }
+        ).VeloxAndroidUpdater;
+        if (bridge?.installApk) {
+          bridge.installApk(ev.payload.filePath || ev.payload.fileName);
+          notify(`APK загружен (${ev.payload.fileName}). Запускаем установщик Android...`);
+        } else if (bridge?.openUrl && ev.payload.downloadUrl) {
+          bridge.openUrl(ev.payload.downloadUrl);
+        } else {
+          notify(`APK загружен: ${ev.payload.filePath}`);
+        }
+      }
+    ).then((fn) => {
+      unlistenAndroidReady = fn;
     });
     void updaterApi
       .currentVersion()
@@ -374,6 +399,7 @@ export function App() {
 
     return () => {
       unlistenProg?.();
+      unlistenAndroidReady?.();
       mq.removeEventListener("change", onResize);
     };
   }, [checkForUpdates]);
@@ -2105,25 +2131,37 @@ export function App() {
             )}
           </div>
           <div className="update-banner-actions">
-            {updateInfo.platform === "android" ? (
-              <a
-                className="primary-btn"
-                href={updateInfo.downloadUrl || updateInfo.htmlUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Скачать APK
-              </a>
-            ) : updateInfo.downloadUrl ? (
-              <button
-                className="primary-btn"
-                disabled={Boolean(updateProgress)}
-                onClick={() => void installAvailableUpdate()}
-              >
-                {updateProgress
-                  ? `Загрузка ${Math.round(updateProgress.percent)}%`
-                  : "Обновить и перезапустить"}
-              </button>
+            {updateInfo.downloadUrl ? (
+              <>
+                <button
+                  className="primary-btn"
+                  disabled={Boolean(updateProgress)}
+                  onClick={() => void installAvailableUpdate()}
+                >
+                  {updateProgress
+                    ? `Загрузка ${Math.round(updateProgress.percent)}%`
+                    : updateInfo.platform === "android"
+                    ? "Установить APK"
+                    : "Обновить и перезапустить"}
+                </button>
+                {updateInfo.platform === "android" && (
+                  <button
+                    className="secondary-btn"
+                    onClick={() => {
+                      const url = updateInfo.downloadUrl || updateInfo.htmlUrl;
+                      const bridge = (
+                        window as unknown as {
+                          VeloxAndroidUpdater?: { openUrl?: (u: string) => void };
+                        }
+                      ).VeloxAndroidUpdater;
+                      if (bridge?.openUrl) bridge.openUrl(url);
+                      else window.open(url, "_blank", "noopener,noreferrer");
+                    }}
+                  >
+                    Браузер
+                  </button>
+                )}
+              </>
             ) : (
               <a
                 className="secondary-btn"

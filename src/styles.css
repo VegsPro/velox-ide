@@ -2354,7 +2354,15 @@ button:disabled {
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
   backdrop-filter: blur(var(--panel-blur));
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  white-space: nowrap;
   z-index: 20;
+}
+
+.idea-toolbar::-webkit-scrollbar {
+  display: none;
 }
 
 .idea-toolbar-left,
@@ -2362,13 +2370,16 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .idea-toolbar-center {
-  flex: 1;
+  flex: 1 0 auto;
   display: flex;
   justify-content: center;
+  align-items: center;
   min-width: 140px;
+  padding: 0 4px;
 }
 
 .idea-brand-pill {
@@ -2509,23 +2520,27 @@ button:disabled {
   border-right: 1px solid var(--border);
 }
 
-.idea-run-group {
+.idea-run-group,
+.idea-run-widget {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
-.idea-select-wrap {
+.idea-select-wrap,
+.idea-run-select-wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .idea-run-select {
   appearance: none;
   height: 26px;
-  max-width: 185px;
-  padding: 0 22px 0 8px;
+  max-width: 175px;
+  padding: 0 24px 0 8px;
   border-radius: var(--ui-radius);
   border: 1px solid var(--border);
   background: var(--bg-root);
@@ -2534,18 +2549,21 @@ button:disabled {
   cursor: pointer;
 }
 
-.idea-select-caret {
+.idea-select-caret,
+.idea-select-arrow {
   position: absolute;
-  right: 6px;
+  right: 7px;
   pointer-events: none;
   color: var(--text-muted);
 }
 
 .idea-build-btn,
 .idea-play-btn,
+.idea-run-btn,
 .idea-stop-btn {
   width: 26px;
   height: 26px;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2559,13 +2577,15 @@ button:disabled {
   color: var(--text-primary);
 }
 
-.idea-play-btn {
+.idea-play-btn,
+.idea-run-btn {
   color: #4ade80;
   border-color: rgba(74, 222, 128, 0.35);
   background: rgba(34, 197, 94, 0.12);
 }
 
-.idea-play-btn:hover:not(:disabled) {
+.idea-play-btn:hover:not(:disabled),
+.idea-run-btn:hover:not(:disabled) {
   background: rgba(34, 197, 94, 0.24);
 }
 
@@ -2576,8 +2596,41 @@ button:disabled {
 }
 
 .idea-build-btn:disabled,
-.idea-play-btn:disabled {
+.idea-play-btn:disabled,
+.idea-run-btn:disabled {
   opacity: 0.4;
+  cursor: default;
+}
+
+.idea-text-btn,
+.idea-vcs-btn,
+.idea-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  flex-shrink: 0;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.idea-text-btn:hover:not(:disabled),
+.idea-vcs-btn:hover:not(:disabled),
+.idea-search-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.idea-text-btn:disabled {
+  opacity: 0.42;
   cursor: default;
 }
 
@@ -2650,24 +2703,26 @@ button:disabled {
   font-size: 12px;
 }
 
-.idea-env-row small {
+.idea-env-row small,
+.idea-env-val {
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.idea-goal-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
+.idea-goal-grid,
+.idea-goals-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .idea-goal-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
+  padding: 5px 9px;
   border-radius: var(--ui-radius);
   border: 1px solid var(--border);
   background: var(--bg-elevated);
@@ -2681,30 +2736,42 @@ button:disabled {
   background: var(--bg-hover);
 }
 
-.idea-custom-goal-row {
+.idea-custom-goal-row,
+.idea-custom-task {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 
-.idea-item-list {
+.idea-custom-task .setting-text-input,
+.idea-custom-goal-row .setting-text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.idea-item-list,
+.idea-entry-list,
+.idea-dep-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .idea-target-row,
+.idea-entry-row,
 .idea-dep-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 4px 6px;
+  gap: 8px;
+  padding: 6px 8px;
   border-radius: var(--ui-radius);
   background: var(--bg-root);
   border: 1px solid var(--border);
 }
 
-.idea-target-link {
+.idea-target-link,
+.idea-entry-link {
   flex: 1;
   text-align: left;
   background: none;
@@ -2712,18 +2779,26 @@ button:disabled {
   color: var(--text-primary);
   display: flex;
   flex-direction: column;
+  gap: 2px;
   cursor: pointer;
   padding: 0;
   min-width: 0;
 }
 
 .idea-target-link strong,
-.idea-dep-name strong {
+.idea-entry-link strong,
+.idea-dep-name strong,
+.idea-dep-row > div:first-child strong {
   font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .idea-target-link small,
+.idea-entry-link span,
 .idea-dep-name small,
+.idea-dep-row > div:first-child span,
 .idea-dep-ver {
   font-size: 11px;
   color: var(--text-muted);
@@ -2732,15 +2807,30 @@ button:disabled {
   white-space: nowrap;
 }
 
-.idea-dep-name {
+.idea-dep-name,
+.idea-dep-row > div:first-child {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   min-width: 0;
+  flex: 1;
 }
 
-.idea-muted-note {
+.idea-dep-scope {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.idea-muted-note,
+.idea-muted-hint {
   font-size: 12px;
   color: var(--text-muted);
+  line-height: 1.45;
 }
 
 /* Java Run / Build Console */
@@ -3330,5 +3420,242 @@ button:disabled {
 
   .idea-gen-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* AI Saved Chats Switcher */
+.ai-chat-bar {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-root);
+}
+
+.ai-chat-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: left;
+}
+
+.ai-chat-trigger:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.ai-chat-trigger-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.ai-chat-count {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--bg-active);
+  color: var(--text-secondary);
+}
+
+.ai-history-drawer {
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  animation: veloxPaneIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ai-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ai-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+
+.ai-history-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: var(--ui-radius);
+  border: 1px solid transparent;
+  background: var(--bg-panel);
+}
+
+.ai-history-item:hover {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+
+.ai-history-item.active {
+  background: var(--bg-active);
+  border-color: var(--accent);
+}
+
+.ai-history-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.ai-history-select strong {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-history-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+/* Smooth GPU Animations Everywhere */
+@keyframes veloxFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes veloxPopupUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes veloxPaneIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes veloxBannerIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal-backdrop {
+  animation: veloxPaneIn 0.16s ease-out;
+}
+
+.quick-open-modal,
+.idea-modal {
+  animation: veloxFadeSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.status-mode-menu {
+  transform-origin: bottom left;
+  animation: veloxPopupUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sidebar-pane,
+.settings-section,
+.guides-article,
+.welcome-screen {
+  animation: veloxPaneIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.update-banner {
+  animation: veloxBannerIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ai-msg,
+.ai-approval-card,
+.mobile-drawer {
+  animation: veloxPaneIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+button,
+.tree-row,
+.editor-tab,
+.activity-btn,
+.status-item.clickable,
+.status-mode-pill,
+.status-mode-option,
+.idea-icon-btn,
+.idea-text-btn,
+.idea-vcs-btn,
+.idea-search-btn,
+.idea-goal-btn,
+.idea-entry-row,
+.idea-dep-row,
+.ai-chat-trigger,
+.ai-history-item,
+.settings-nav-item,
+.theme-card,
+.css-preset-card,
+.wallpaper-card,
+.welcome-card {
+  transition:
+    background-color 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    color 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.16s ease;
+}
+
+.primary-btn:active:not(:disabled),
+.secondary-btn:active:not(:disabled),
+.idea-goal-btn:active:not(:disabled),
+.idea-text-btn:active:not(:disabled),
+.activity-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

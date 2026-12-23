@@ -1720,29 +1720,40 @@ export function SettingsView({
                       )}
                     </div>
                     {updateInfo?.updateAvailable &&
-                      (updateInfo.platform === "android" ? (
-                        <a
-                          className="primary-btn"
-                          href={updateInfo.downloadUrl || updateInfo.htmlUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <Download size={13} />
-                          <span>Скачать APK v{updateInfo.latestVersion}</span>
-                        </a>
-                      ) : updateInfo.downloadUrl ? (
-                        <button
-                          className="primary-btn"
-                          disabled={Boolean(updateProgress)}
-                          onClick={onInstallUpdate}
-                        >
-                          <Download size={13} />
-                          <span>
-                            {updateProgress
-                              ? `${Math.round(updateProgress.percent)}%`
-                              : `Обновить до v${updateInfo.latestVersion}`}
-                          </span>
-                        </button>
+                      (updateInfo.downloadUrl ? (
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <button
+                            className="primary-btn"
+                            disabled={Boolean(updateProgress)}
+                            onClick={onInstallUpdate}
+                          >
+                            <Download size={13} />
+                            <span>
+                              {updateProgress
+                                ? `${Math.round(updateProgress.percent)}%`
+                                : updateInfo.platform === "android"
+                                ? `Установить APK v${updateInfo.latestVersion}`
+                                : `Обновить до v${updateInfo.latestVersion}`}
+                            </span>
+                          </button>
+                          {updateInfo.platform === "android" && (
+                            <button
+                              className="secondary-btn"
+                              onClick={() => {
+                                const url = updateInfo.downloadUrl || updateInfo.htmlUrl;
+                                const bridge = (
+                                  window as unknown as {
+                                    VeloxAndroidUpdater?: { openUrl?: (u: string) => void };
+                                  }
+                                ).VeloxAndroidUpdater;
+                                if (bridge?.openUrl) bridge.openUrl(url);
+                                else window.open(url, "_blank", "noopener,noreferrer");
+                              }}
+                            >
+                              Открыть в браузере
+                            </button>
+                          )}
+                        </div>
                       ) : null)}
                   </div>
 
