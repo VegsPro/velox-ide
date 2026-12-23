@@ -28,7 +28,9 @@ interface CollabPanelProps {
   workspaceFiles: QuickFileItem[];
   collab: CollabSnapshot;
   unreadChatCount: number;
+  showPointers: boolean;
   language: UiLanguage;
+  onToggleShowPointers: () => void;
   onClearUnread: () => void;
   onOpenTaggedFile: (relPath: string) => void;
   onNotify: (msg: string) => void;
@@ -39,7 +41,9 @@ export function CollabPanel({
   workspaceFiles,
   collab,
   unreadChatCount,
+  showPointers,
   language,
+  onToggleShowPointers,
   onClearUnread,
   onOpenTaggedFile,
   onNotify,
@@ -286,9 +290,21 @@ export function CollabPanel({
           <Users size={12} /> {isRu ? "КОЛЛАБОРАЦИЯ" : "COLLABORATION"}
         </span>
         {collab.active && (
-          <span className="collab-live-badge">
+          <span
+            className={`collab-live-badge ${
+              collab.reconnecting ? "reconnecting" : ""
+            }`}
+          >
             <Wifi size={11} />
-            <span>{collab.mode === "host" ? "HOST" : "GUEST"}</span>
+            <span>
+              {collab.reconnecting
+                ? isRu
+                  ? "RECONNECT..."
+                  : "RECONNECT..."
+                : collab.mode === "host"
+                ? "HOST"
+                : "GUEST"}
+            </span>
           </span>
         )}
       </div>
@@ -358,6 +374,18 @@ export function CollabPanel({
                     ? "Отправьте этот ws:// адрес другу в одной сети (LAN / Radmin / ZeroTier / Tailscale) или через туннель."
                     : "Share this ws:// address over LAN, ZeroTier/Tailscale, or tunnel."}
                 </p>
+                <label className="collab-toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={showPointers}
+                    onChange={onToggleShowPointers}
+                  />
+                  <span>
+                    {isRu
+                      ? "Показывать курсоры, нажатия и тапы"
+                      : "Show live cursors, clicks & phone taps"}
+                  </span>
+                </label>
                 <button
                   className="secondary-btn full-width"
                   onClick={() => void collabApi.stop()}

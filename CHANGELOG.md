@@ -4,6 +4,22 @@ All notable changes to **Velox IDE** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-23
+
+### Added
+- **Live Collaborator Editor Carets & Selection (`src/components/CodeEditor.tsx`, `src/styles.css`):**
+  - Renders colored per-user carets with floating name badges (`.cm-remote-caret`, `.cm-remote-caret-label`) and live text selection highlights directly inside CodeMirror 6 at each teammate's `line`/`col`.
+- **Cross-Platform Screen Cursors, Mouse Clicks & Mobile Phone Taps (`src/components/CollabPointerOverlay.tsx`, `src/App.tsx`, `src-tauri/src/collab.rs`):**
+  - Real-time normalized `(x, y)` pointer overlay showing PC mouse cursor movement and clicks on phones/PCs, plus phone touch taps (`Тап · Имя` / `Tap · Name` ripples) and finger drags visible to everyone in the collaboration session.
+  - Added a toggle in [CollabPanel.tsx](src/components/CollabPanel.tsx) to show or hide live pointers/taps and a live `RECONNECT...` status badge.
+
+### Fixed
+- **Zero Text & Cursor Jitter While Typing or Backspacing in Collaboration (`src/components/CodeEditor.tsx`, `src/App.tsx`):**
+  - Replaced full-document replacement in CodeMirror with minimal prefix/suffix diffing, `view.state.selection.map(changeSet, 1)` cursor preservation, and `isApplyingExternalRef` echo suppression.
+  - Added debounced coalesced document syncing (`75ms`), monotonic per-file `rev` versioning, and active keystroke burst protection so rapid typing and backspacing never jump or overwrite characters.
+- **Upgraded WebSocket Transport (`src-tauri/src/collab.rs`):**
+  - Enabled `TCP_NODELAY` (`set_nodelay(true)`) for Host and Guest sockets, tuned `WebSocketConfig` buffers, added 10-second `Ping`/`Pong` heartbeats, and added automatic Guest reconnection with backoff (`reconnecting: true`).
+
 ## [0.5.0] - 2026-12-23
 
 ### Added

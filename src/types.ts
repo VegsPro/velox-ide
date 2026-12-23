@@ -230,6 +230,7 @@ export interface CollabChatMessage {
 
 export interface CollabSnapshot {
   active: boolean;
+  reconnecting?: boolean;
   mode: "off" | "host" | "guest" | string;
   selfId: string;
   selfName: string;
@@ -241,6 +242,64 @@ export interface CollabSnapshot {
   allowedFiles: string[];
   participants: CollabParticipant[];
   chat: CollabChatMessage[];
+}
+
+export type CollabPresenceKind =
+  | "editor_cursor"
+  | "pointer_move"
+  | "pointer_click"
+  | "pointer_tap";
+
+export interface CollabPresencePayload {
+  kind: CollabPresenceKind;
+  relPath?: string;
+  line?: number;
+  col?: number;
+  selEndLine?: number;
+  selEndCol?: number;
+  x?: number;
+  y?: number;
+  pointerType?: string;
+}
+
+export interface CollabPresenceEvent extends CollabPresencePayload {
+  senderId: string;
+  senderName: string;
+  senderColor: string;
+  timestamp: number;
+}
+
+export interface RemoteEditorCursor {
+  senderId: string;
+  senderName: string;
+  senderColor: string;
+  relPath: string;
+  line: number;
+  col: number;
+  selEndLine?: number;
+  selEndCol?: number;
+  updatedAt: number;
+}
+
+export interface RemoteScreenPointer {
+  senderId: string;
+  senderName: string;
+  senderColor: string;
+  x: number;
+  y: number;
+  pointerType: string;
+  updatedAt: number;
+}
+
+export interface RemoteTapRipple {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderColor: string;
+  x: number;
+  y: number;
+  pointerType: string;
+  createdAt: number;
 }
 
 export interface CollabMemberAclOverride {

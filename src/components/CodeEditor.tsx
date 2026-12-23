@@ -1,7 +1,16 @@
 import { useEffect, useRef } from "react";
-import { Compartment, EditorState } from "@codemirror/state";
 import {
+  Compartment,
+  EditorState,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+} from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
   EditorView,
+  WidgetType,
   drawSelection,
   highlightActiveLine,
   highlightActiveLineGutter,
@@ -39,6 +48,7 @@ import { createCodeMirrorThemeExtension } from "../themes";
 import type {
   DocumentSymbolItem,
   LspDiagnosticItem,
+  RemoteEditorCursor,
   VeloxSettings,
 } from "../types";
 import { getBuiltinCompletionsForFile } from "../utils/completions";
@@ -60,6 +70,98 @@ import {
   syncDocumentOpen,
 } from "../utils/lspClient";
 
+class RemoteCaretWidget extends WidgetType {
+  constructor(readonly name: string, readonly color: string) {
+    super();
+  }
+  eq(other: RemoteCaretWidget) {
+    return other.name === this.name && other.color === this.color;
+  }
+  toDOM() {
+    const wrap = document.createElement("span");
+    wrap.className = "cm-remote-caret";
+    wrap.style.borderLeftColor = this.color;
+    const badge = document.createElement("span");
+    badge.className = "cm-remote-caret-label";
+    badge.style.backgroundColor = this.color;
+    badge.textContent = this.name;
+    wrap.appendChild(badge);
+    return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+const setRemoteCursorsEffect = StateEffect.define<RemoteEditorCursor[]>();
+
+const remoteCursorsField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none;
+  },
+  update(decos, tr) {
+    let list: RemoteEditorCursor[] | null = null;
+    for (const eff of tr.effects) {
+      if (eff.is(setRemoteCursorsEffect)) {
+        list = eff.value;
+      }
+    }
+    if (list === null) {
+      return tr.docChanged ? decos.map(tr.changes) : decos;
+    }
+    if (list.length === 0) return Decoration.none;
+
+    const doc = tr.state.doc;
+    const lineColToOffset = (lineNum: number, colNum: number) => {
+      const clampedLine = Math.min(Math.max(1, lineNum), doc.lines);
+      const lineObj = doc.line(clampedLine);
+      return Math.min(lineObj.from + Math.max(0, colNum - 1), lineObj.to);
+    };
+
+    const items: Array<{ from: number; to: number; deco: Decoration }> = [];
+    for (const cur of list) {
+      const headPos = lineColToOffset(cur.line, cur.col);
+      if (
+        cur.selEndLine !== undefined &&
+        cur.selEndCol !== undefined &&
+        (cur.selEndLine !== cur.line || cur.selEndCol !== cur.col)
+      ) {
+        const anchorPos = lineColToOffset(cur.selEndLine, cur.selEndCol);
+        const selFrom = Math.min(headPos, anchorPos);
+        const selTo = Math.max(headPos, anchorPos);
+        if (selTo > selFrom) {
+          items.push({
+            from: selFrom,
+            to: selTo,
+            deco: Decoration.mark({
+              class: "cm-remote-selection",
+              attributes: {
+                style: `background-color: ${cur.senderColor}33; border-bottom: 1px solid ${cur.senderColor};`,
+              },
+            }),
+          });
+        }
+      }
+      items.push({
+        from: headPos,
+        to: headPos,
+        deco: Decoration.widget({
+          widget: new RemoteCaretWidget(cur.senderName, cur.senderColor),
+          side: 1,
+        }),
+      });
+    }
+
+    items.sort((a, b) => a.from - b.from || a.to - b.to);
+    const builder = new RangeSetBuilder<Decoration>();
+    for (const it of items) {
+      builder.add(it.from, it.to, it.deco);
+    }
+    return builder.finish();
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 interface CodeEditorProps {
   tabId: string;
   filePath: string;
@@ -69,9 +171,15 @@ interface CodeEditorProps {
   jumpCol?: number;
   settings: VeloxSettings;
   diagnostics: LspDiagnosticItem[];
+  remoteCursors?: RemoteEditorCursor[];
   onChange: (value: string) => void;
   onSave: () => void;
-  onCursorChange: (line: number, col: number) => void;
+  onCursorChange: (
+    line: number,
+    col: number,
+    selEndLine?: number,
+    selEndCol?: number
+  ) => void;
   onSymbolsChange: (symbols: DocumentSymbolItem[]) => void;
   onGoToLocation: (path: string, line: number, col: number) => void;
 }
@@ -85,6 +193,7 @@ export function CodeEditor({
   jumpCol,
   settings,
   diagnostics,
+  remoteCursors,
   onChange,
   onSave,
   onCursorChange,
@@ -96,6 +205,7 @@ export function CodeEditor({
   const serverKeyRef = useRef<string | null>(null);
   const fimTimerRef = useRef<number | null>(null);
   const fimSeqRef = useRef(0);
+  const isApplyingExternalRef = useRef(false);
 
   const langCompartment = useRef(new Compartment());
   const themeCompartment = useRef(new Compartment());
@@ -264,6 +374,7 @@ export function CodeEditor({
       doc: content,
       extensions: [
         createGhostTextExtension(),
+        remoteCursorsField,
         gutterCompartment.current.of(
           currentSettings.editorLineNumbers ? [lineNumbers()] : []
         ),
@@ -333,6 +444,12 @@ export function CodeEditor({
           ...completionKeymap,
         ]),
         EditorView.updateListener.of((update) => {
+          if (isApplyingExternalRef.current) {
+            if (update.docChanged) {
+              onSymbolsRef.current(extractSymbolsFromEditorState(update.state));
+            }
+            return;
+          }
           if (update.docChanged) {
             const nextText = update.state.doc.toString();
             onChangeRef.current(nextText);
@@ -347,9 +464,20 @@ export function CodeEditor({
             scheduleGhostText(update.view);
           }
           if (update.selectionSet || update.docChanged) {
-            const head = update.state.selection.main.head;
-            const lineInfo = update.state.doc.lineAt(head);
-            onCursorRef.current(lineInfo.number, head - lineInfo.from + 1);
+            const mainSel = update.state.selection.main;
+            const lineInfo = update.state.doc.lineAt(mainSel.head);
+            const col = mainSel.head - lineInfo.from + 1;
+            if (!mainSel.empty) {
+              const anchorLine = update.state.doc.lineAt(mainSel.anchor);
+              onCursorRef.current(
+                lineInfo.number,
+                col,
+                anchorLine.number,
+                mainSel.anchor - anchorLine.from + 1
+              );
+            } else {
+              onCursorRef.current(lineInfo.number, col);
+            }
           }
         }),
       ],
@@ -478,17 +606,57 @@ export function CodeEditor({
     });
   }, [settings]);
 
-  // Sync external content changes
+  // Sync external content changes with minimal diff & cursor preservation (zero jitter)
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
-    if (current !== content) {
+    if (current === content) return;
+
+    let start = 0;
+    const minLen = Math.min(current.length, content.length);
+    while (start < minLen && current.charCodeAt(start) === content.charCodeAt(start)) {
+      start++;
+    }
+    let endOld = current.length;
+    let endNew = content.length;
+    while (
+      endOld > start &&
+      endNew > start &&
+      current.charCodeAt(endOld - 1) === content.charCodeAt(endNew - 1)
+    ) {
+      endOld--;
+      endNew--;
+    }
+
+    const changeSpec = {
+      from: start,
+      to: endOld,
+      insert: content.slice(start, endNew),
+    };
+    const changeSet = view.state.changes(changeSpec);
+    const mappedSelection = view.state.selection.map(changeSet, 1);
+
+    isApplyingExternalRef.current = true;
+    try {
       view.dispatch({
-        changes: { from: 0, to: current.length, insert: content },
+        changes: changeSet,
+        selection: mappedSelection,
+        scrollIntoView: false,
       });
+    } finally {
+      isApplyingExternalRef.current = false;
     }
   }, [content]);
+
+  // Update remote collaborators' carets & selections
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: setRemoteCursorsEffect.of(remoteCursors ?? []),
+    });
+  }, [remoteCursors, tabId]);
 
   // Update language extension if filename changed
   useEffect(() => {

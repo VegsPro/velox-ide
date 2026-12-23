@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   BrowserFetchResult,
   CollabMemberAclOverride,
+  CollabPresencePayload,
   CollabSnapshot,
   FileEntry,
   GitDiffResult,
@@ -311,6 +312,8 @@ export const collabApi = {
     invoke<void>("collab_request_file", { relPath }),
   sendDocUpdate: (relPath: string, content: string, save: boolean) =>
     invoke<void>("collab_send_doc_update", { relPath, content, save }),
+  sendPresence: (payload: CollabPresencePayload) =>
+    invoke<void>("collab_send_presence", { payload }),
   sendChat: (text: string, mentions: string[], fileTags: string[]) =>
     invoke<void>("collab_send_chat", { text, mentions, fileTags }),
 };

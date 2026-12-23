@@ -92,6 +92,7 @@ pub fn run() {
             collab::collab_join,
             collab::collab_request_file,
             collab::collab_send_doc_update,
+            collab::collab_send_presence,
             collab::collab_send_chat,
             collab::browser_fetch_preview,
             updater::updater_current_version,

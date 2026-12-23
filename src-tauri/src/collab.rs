@@ -6,18 +6,29 @@ use std::collections::HashMap;
 use std::fs;
 use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, State};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot, Mutex, RwLock};
-use tokio_tungstenite::{accept_async, connect_async, tungstenite::Message};
+use tokio_tungstenite::{
+    accept_async_with_config, client_async_with_config, connect_async_with_config,
+    tungstenite::{protocol::WebSocketConfig, Message},
+};
 
 use crate::proxy::{ProxyScope, ProxyState};
 
 const MEMBER_COLORS: &[&str] = &[
     "#3b82f6", "#22c55e", "#f97316", "#a855f7", "#ec4899", "#06b6d4", "#eab308",
 ];
+
+fn ws_config() -> WebSocketConfig {
+    let mut cfg = WebSocketConfig::default();
+    cfg.max_message_size = Some(16 * 1024 * 1024);
+    cfg.max_frame_size = Some(4 * 1024 * 1024);
+    cfg
+}
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -81,8 +92,8 @@ pub struct CollabParticipant {
     pub id: String,
     pub name: String,
     pub color: String,
-    pub role: String, // "host" | "editor" | "viewer"
-    pub custom_access_mode: Option<String>, // None = inherit, "all", "selected"
+    pub role: String,
+    pub custom_access_mode: Option<String>,
     pub custom_paths: Vec<String>,
     pub active_file: Option<String>,
 }
@@ -105,12 +116,13 @@ pub struct CollabChatMessage {
 pub struct CollabSnapshot {
     pub active: bool,
     pub mode: String, // "off" | "host" | "guest"
+    pub reconnecting: bool,
     pub self_id: String,
     pub self_name: String,
     pub project_name: String,
     pub join_url: String,
     pub token: String,
-    pub access_mode: String, // "all" | "selected"
+    pub access_mode: String,
     pub allowed_paths: Vec<String>,
     pub allowed_files: Vec<String>,
     pub participants: Vec<CollabParticipant>,
@@ -122,6 +134,7 @@ impl Default for CollabSnapshot {
         Self {
             active: false,
             mode: "off".to_string(),
+            reconnecting: false,
             self_id: String::new(),
             self_name: String::new(),
             project_name: String::new(),
@@ -145,6 +158,20 @@ pub struct CollabMemberAclOverride {
     pub custom_paths: Vec<String>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollabPresencePayload {
+    pub kind: String, // "editor_cursor" | "pointer_move" | "pointer_click" | "pointer_tap"
+    pub rel_path: Option<String>,
+    pub line: Option<usize>,
+    pub col: Option<usize>,
+    pub sel_end_line: Option<usize>,
+    pub sel_end_col: Option<usize>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub pointer_type: Option<String>, // "mouse" | "touch" | "pen"
+}
+
 struct RoomInner {
     workspace: PathBuf,
     project_name: String,
@@ -152,8 +179,9 @@ struct RoomInner {
     access_mode: String,
     allowed_paths: Vec<String>,
     participants: Vec<CollabParticipant>,
-    clients: HashMap<String, mpsc::UnboundedSender<String>>,
+    clients: HashMap<String, mpsc::UnboundedSender<Message>>,
     open_docs: HashMap<String, String>,
+    doc_revs: HashMap<String, u64>,
     chat: Vec<CollabChatMessage>,
 }
 
@@ -204,6 +232,7 @@ impl RoomInner {
         CollabSnapshot {
             active: true,
             mode: "host".to_string(),
+            reconnecting: false,
             self_id: "host".to_string(),
             self_name: host_name.to_string(),
             project_name: self.project_name.clone(),
@@ -229,7 +258,7 @@ impl RoomInner {
                 "allowedFiles": allowed,
             })
             .to_string();
-            let _ = tx.send(payload);
+            let _ = tx.send(Message::Text(payload.into()));
         }
     }
 }
@@ -243,9 +272,9 @@ enum CollabRuntime {
         shutdown_tx: Option<oneshot::Sender<()>>,
     },
     Guest {
-        out_tx: mpsc::UnboundedSender<String>,
+        out_tx: Arc<RwLock<Option<mpsc::UnboundedSender<Message>>>>,
         snapshot: Arc<RwLock<CollabSnapshot>>,
-        shutdown_tx: Option<oneshot::Sender<()>>,
+        stop_flag: Arc<AtomicBool>,
     },
 }
 
@@ -278,10 +307,8 @@ async fn stop_current_session(state: &Arc<Mutex<CollabRuntime>>, app: &AppHandle
                 let _ = tx.send(());
             }
         }
-        CollabRuntime::Guest { mut shutdown_tx, .. } => {
-            if let Some(tx) = shutdown_tx.take() {
-                let _ = tx.send(());
-            }
+        CollabRuntime::Guest { stop_flag, .. } => {
+            stop_flag.store(true, Ordering::SeqCst);
         }
     }
     let _ = app.emit("collab-state", CollabSnapshot::default());
@@ -369,6 +396,7 @@ pub async fn collab_host_start(
         participants: vec![host_participant],
         clients: HashMap::new(),
         open_docs: HashMap::new(),
+        doc_revs: HashMap::new(),
         chat: Vec::new(),
     }));
 
@@ -403,6 +431,7 @@ pub async fn collab_host_start(
                     let Ok((stream, _peer)) = accept_res else {
                         continue;
                     };
+                    let _ = stream.set_nodelay(true);
                     let seq = next_seq;
                     next_seq += 1;
                     let room_conn = Arc::clone(&room_srv);
@@ -411,15 +440,26 @@ pub async fn collab_host_start(
                     let hname = host_name_srv.clone();
 
                     tauri::async_runtime::spawn(async move {
-                        let Ok(ws_stream) = accept_async(stream).await else {
+                        let Ok(ws_stream) = accept_async_with_config(stream, Some(ws_config())).await else {
                             return;
                         };
                         let (mut ws_write, mut ws_read) = ws_stream.split();
-                        let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
+                        let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
 
+                        let write_tx = out_tx.clone();
                         let write_task = tauri::async_runtime::spawn(async move {
-                            while let Some(txt) = out_rx.recv().await {
-                                if ws_write.send(Message::Text(txt.into())).await.is_err() {
+                            while let Some(msg) = out_rx.recv().await {
+                                if ws_write.send(msg).await.is_err() {
+                                    break;
+                                }
+                            }
+                        });
+
+                        let ping_task = tauri::async_runtime::spawn(async move {
+                            let mut interval = tokio::time::interval(Duration::from_secs(10));
+                            loop {
+                                interval.tick().await;
+                                if write_tx.send(Message::Ping(vec![1].into())).is_err() {
                                     break;
                                 }
                             }
@@ -431,203 +471,227 @@ pub async fn collab_host_start(
                             let Ok(msg) = msg_res else {
                                 break;
                             };
-                            let Message::Text(raw) = msg else {
-                                if matches!(msg, Message::Close(_)) {
-                                    break;
+                            match msg {
+                                Message::Ping(p) => {
+                                    let _ = out_tx.send(Message::Pong(p));
+                                    continue;
                                 }
-                                continue;
-                            };
-                            let Ok(val) = serde_json::from_str::<Value>(&raw) else {
-                                continue;
-                            };
-                            let msg_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
-
-                            if msg_type == "hello" {
-                                let req_tok = val.get("token").and_then(|v| v.as_str()).unwrap_or("");
-                                let guest_name = val
-                                    .get("name")
-                                    .and_then(|v| v.as_str())
-                                    .map(str::trim)
-                                    .filter(|s| !s.is_empty())
-                                    .unwrap_or("Guest")
-                                    .to_string();
-
-                                let cid = format!("u-{}-{}", now_ms(), seq);
-                                let color = MEMBER_COLORS[seq % MEMBER_COLORS.len()].to_string();
-
-                                let welcome_payload = {
-                                    let mut guard = room_conn.write().await;
-                                    if !guard.token.is_empty() && guard.token != req_tok {
-                                        let _ = out_tx.send(
-                                            json!({ "type": "error", "message": "Неверный пароль / токен комнаты" }).to_string(),
-                                        );
-                                        None
-                                    } else {
-                                        let participant = CollabParticipant {
-                                            id: cid.clone(),
-                                            name: guest_name,
-                                            color,
-                                            role: "editor".to_string(),
-                                            custom_access_mode: None,
-                                            custom_paths: Vec::new(),
-                                            active_file: None,
-                                        };
-                                        guard.participants.push(participant);
-                                        guard.clients.insert(cid.clone(), out_tx.clone());
-                                        let allowed = guard.allowed_files_for(&cid);
-                                        let (eff_mode, eff_paths, _) = guard.effective_acl_for(&cid);
-                                        let payload = json!({
-                                            "type": "welcome",
-                                            "selfId": cid,
-                                            "projectName": guard.project_name,
-                                            "accessMode": eff_mode,
-                                            "allowedPaths": eff_paths,
-                                            "participants": guard.participants,
-                                            "allowedFiles": allowed,
-                                            "chatHistory": guard.chat,
-                                        })
-                                        .to_string();
-                                        guard.push_state_to_clients();
-                                        Some(payload)
-                                    }
-                                };
-
-                                if let Some(wp) = welcome_payload {
-                                    client_id = Some(cid);
-                                    let _ = out_tx.send(wp);
-                                    emit_host_snapshot(&app_conn, &room_conn, &jurl, &hname).await;
-                                } else {
-                                    break;
-                                }
-                            } else if let Some(ref cid) = client_id {
-                                if msg_type == "open_file" {
-                                    let rel = val.get("relPath").and_then(|v| v.as_str()).unwrap_or("");
-                                    let guard = room_conn.read().await;
-                                    if let Some(clean_rel) = sanitize_rel_path(rel) {
-                                        if guard.is_path_allowed_for(cid, &clean_rel) {
-                                            let (_, _, can_edit) = guard.effective_acl_for(cid);
-                                            let disk_path = guard.workspace.join(&clean_rel);
-                                            let content = guard
-                                                .open_docs
-                                                .get(&clean_rel)
-                                                .cloned()
-                                                .or_else(|| fs::read_to_string(&disk_path).ok());
-                                            if let Some(text) = content {
-                                                let _ = out_tx.send(
-                                                    json!({
-                                                        "type": "file_content",
-                                                        "relPath": clean_rel,
-                                                        "content": text,
-                                                        "readOnly": !can_edit,
-                                                    })
-                                                    .to_string(),
-                                                );
-                                            } else {
-                                                let _ = out_tx.send(
-                                                    json!({ "type": "error", "message": format!("Файл не найден: {clean_rel}") }).to_string(),
-                                                );
-                                            }
-                                        } else {
-                                            let _ = out_tx.send(
-                                                json!({ "type": "error", "message": format!("Нет доступа к файлу: {clean_rel}") }).to_string(),
-                                            );
-                                        }
-                                    }
-                                    drop(guard);
-                                    let mut wguard = room_conn.write().await;
-                                    if let Some(p) = wguard.participants.iter_mut().find(|x| &x.id == cid) {
-                                        p.active_file = sanitize_rel_path(rel);
-                                    }
-                                    wguard.push_state_to_clients();
-                                    drop(wguard);
-                                    emit_host_snapshot(&app_conn, &room_conn, &jurl, &hname).await;
-                                } else if msg_type == "update_file" {
-                                    let rel = val.get("relPath").and_then(|v| v.as_str()).unwrap_or("");
-                                    let content = val.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                                    let save = val.get("save").and_then(|v| v.as_bool()).unwrap_or(false);
-                                    if let Some(clean_rel) = sanitize_rel_path(rel) {
-                                        let mut guard = room_conn.write().await;
-                                        let (_, _, can_edit) = guard.effective_acl_for(cid);
-                                        if can_edit && guard.is_path_allowed_for(cid, &clean_rel) {
-                                            guard.open_docs.insert(clean_rel.clone(), content.clone());
-                                            if save {
-                                                let disk_path = guard.workspace.join(&clean_rel);
-                                                if let Some(parent) = disk_path.parent() {
-                                                    let _ = fs::create_dir_all(parent);
-                                                }
-                                                let _ = fs::write(&disk_path, &content);
-                                            }
-                                            let author_name = guard
-                                                .participants
-                                                .iter()
-                                                .find(|p| &p.id == cid)
-                                                .map(|p| p.name.clone())
-                                                .unwrap_or_else(|| "Guest".to_string());
-                                            let bcast = json!({
-                                                "type": "doc_update",
-                                                "relPath": clean_rel,
-                                                "content": content,
-                                                "authorId": cid,
-                                                "authorName": author_name,
-                                                "saved": save,
-                                            });
-                                            let bcast_str = bcast.to_string();
-                                            for (other_id, tx) in &guard.clients {
-                                                if other_id != cid && guard.is_path_allowed_for(other_id, &clean_rel) {
-                                                    let _ = tx.send(bcast_str.clone());
-                                                }
-                                            }
-                                            let _ = app_conn.emit("collab-doc-update", bcast);
-                                        }
-                                    }
-                                } else if msg_type == "chat_send" {
-                                    let text = val.get("text").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-                                    if text.is_empty() {
+                                Message::Pong(_) => continue,
+                                Message::Close(_) => break,
+                                Message::Text(raw) => {
+                                    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
                                         continue;
-                                    }
-                                    let mentions: Vec<String> = val
-                                        .get("mentions")
-                                        .and_then(|v| v.as_array())
-                                        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-                                        .unwrap_or_default();
-                                    let file_tags: Vec<String> = val
-                                        .get("fileTags")
-                                        .and_then(|v| v.as_array())
-                                        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-                                        .unwrap_or_default();
-
-                                    let chat_msg = {
-                                        let mut guard = room_conn.write().await;
-                                        let (sname, scolor) = guard
-                                            .participants
-                                            .iter()
-                                            .find(|p| &p.id == cid)
-                                            .map(|p| (p.name.clone(), p.color.clone()))
-                                            .unwrap_or_else(|| ("Guest".to_string(), "#94a3b8".to_string()));
-                                        let msg_obj = CollabChatMessage {
-                                            id: format!("c-{}-{}", now_ms(), guard.chat.len() + 1),
-                                            sender_id: cid.clone(),
-                                            sender_name: sname,
-                                            sender_color: scolor,
-                                            text,
-                                            mentions,
-                                            file_tags,
-                                            timestamp: now_ms(),
-                                        };
-                                        guard.chat.push(msg_obj.clone());
-                                        if guard.chat.len() > 200 {
-                                            let excess = guard.chat.len() - 200;
-                                            guard.chat.drain(0..excess);
-                                        }
-                                        let frame = json!({ "type": "chat_message", "message": msg_obj }).to_string();
-                                        for tx in guard.clients.values() {
-                                            let _ = tx.send(frame.clone());
-                                        }
-                                        msg_obj
                                     };
-                                    let _ = app_conn.emit("collab-chat-message", chat_msg);
-                                    emit_host_snapshot(&app_conn, &room_conn, &jurl, &hname).await;
+                                    let msg_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+
+                                    if msg_type == "hello" {
+                                        let req_tok = val.get("token").and_then(|v| v.as_str()).unwrap_or("");
+                                        let guest_name = val
+                                            .get("name")
+                                            .and_then(|v| v.as_str())
+                                            .map(str::trim)
+                                            .filter(|s| !s.is_empty())
+                                            .unwrap_or("Guest")
+                                            .to_string();
+
+                                        let cid = format!("u-{}-{}", now_ms(), seq);
+                                        let color = MEMBER_COLORS[seq % MEMBER_COLORS.len()].to_string();
+
+                                        let welcome_payload = {
+                                            let mut guard = room_conn.write().await;
+                                            if !guard.token.is_empty() && guard.token != req_tok {
+                                                let err = json!({ "type": "error", "message": "Неверный пароль / токен комнаты" }).to_string();
+                                                let _ = out_tx.send(Message::Text(err.into()));
+                                                None
+                                            } else {
+                                                let participant = CollabParticipant {
+                                                    id: cid.clone(),
+                                                    name: guest_name,
+                                                    color,
+                                                    role: "editor".to_string(),
+                                                    custom_access_mode: None,
+                                                    custom_paths: Vec::new(),
+                                                    active_file: None,
+                                                };
+                                                guard.participants.push(participant);
+                                                guard.clients.insert(cid.clone(), out_tx.clone());
+                                                let allowed = guard.allowed_files_for(&cid);
+                                                let (eff_mode, eff_paths, _) = guard.effective_acl_for(&cid);
+                                                let payload = json!({
+                                                    "type": "welcome",
+                                                    "selfId": cid,
+                                                    "projectName": guard.project_name,
+                                                    "accessMode": eff_mode,
+                                                    "allowedPaths": eff_paths,
+                                                    "participants": guard.participants,
+                                                    "allowedFiles": allowed,
+                                                    "chatHistory": guard.chat,
+                                                })
+                                                .to_string();
+                                                guard.push_state_to_clients();
+                                                Some(payload)
+                                            }
+                                        };
+
+                                        if let Some(wp) = welcome_payload {
+                                            client_id = Some(cid);
+                                            let _ = out_tx.send(Message::Text(wp.into()));
+                                            emit_host_snapshot(&app_conn, &room_conn, &jurl, &hname).await;
+                                        } else {
+                                            break;
+                                        }
+                                    } else if let Some(ref cid) = client_id {
+                                        if msg_type == "open_file" {
+                                            let rel = val.get("relPath").and_then(|v| v.as_str()).unwrap_or("");
+                                            let guard = room_conn.read().await;
+                                            if let Some(clean_rel) = sanitize_rel_path(rel) {
+                                                if guard.is_path_allowed_for(cid, &clean_rel) {
+                                                    let (_, _, can_edit) = guard.effective_acl_for(cid);
+                                                    let disk_path = guard.workspace.join(&clean_rel);
+                                                    let content = guard
+                                                        .open_docs
+                                                        .get(&clean_rel)
+                                                        .cloned()
+                                                        .or_else(|| fs::read_to_string(&disk_path).ok());
+                                                    let rev = guard.doc_revs.get(&clean_rel).copied().unwrap_or(0);
+                                                    if let Some(text) = content {
+                                                        let payload = json!({
+                                                            "type": "file_content",
+                                                            "relPath": clean_rel,
+                                                            "content": text,
+                                                            "readOnly": !can_edit,
+                                                            "rev": rev,
+                                                        })
+                                                        .to_string();
+                                                        let _ = out_tx.send(Message::Text(payload.into()));
+                                                    } else {
+                                                        let err = json!({ "type": "error", "message": format!("Файл не найден: {clean_rel}") }).to_string();
+                                                        let _ = out_tx.send(Message::Text(err.into()));
+                                                    }
+                                                } else {
+                                                    let err = json!({ "type": "error", "message": format!("Нет доступа к файлу: {clean_rel}") }).to_string();
+                                                    let _ = out_tx.send(Message::Text(err.into()));
+                                                }
+                                            }
+                                            drop(guard);
+                                            let mut wguard = room_conn.write().await;
+                                            if let Some(p) = wguard.participants.iter_mut().find(|x| &x.id == cid) {
+                                                p.active_file = sanitize_rel_path(rel);
+                                            }
+                                            wguard.push_state_to_clients();
+                                            drop(wguard);
+                                            emit_host_snapshot(&app_conn, &room_conn, &jurl, &hname).await;
+                                        } else if msg_type == "update_file" {
+                                            let rel = val.get("relPath").and_then(|v| v.as_str()).unwrap_or("");
+                                            let content = val.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                                            let save = val.get("save").and_then(|v| v.as_bool()).unwrap_or(false);
+                                            if let Some(clean_rel) = sanitize_rel_path(rel) {
+                                                let mut guard = room_conn.write().await;
+                                                let (_, _, can_edit) = guard.effective_acl_for(cid);
+                                                if can_edit && guard.is_path_allowed_for(cid, &clean_rel) {
+                                                    let next_rev = guard.doc_revs.get(&clean_rel).copied().unwrap_or(0) + 1;
+                                                    guard.doc_revs.insert(clean_rel.clone(), next_rev);
+                                                    guard.open_docs.insert(clean_rel.clone(), content.clone());
+                                                    if save {
+                                                        let disk_path = guard.workspace.join(&clean_rel);
+                                                        if let Some(parent) = disk_path.parent() {
+                                                            let _ = fs::create_dir_all(parent);
+                                                        }
+                                                        let _ = fs::write(&disk_path, &content);
+                                                    }
+                                                    let author_name = guard
+                                                        .participants
+                                                        .iter()
+                                                        .find(|p| &p.id == cid)
+                                                        .map(|p| p.name.clone())
+                                                        .unwrap_or_else(|| "Guest".to_string());
+                                                    let bcast = json!({
+                                                        "type": "doc_update",
+                                                        "relPath": clean_rel,
+                                                        "content": content,
+                                                        "authorId": cid,
+                                                        "authorName": author_name,
+                                                        "saved": save,
+                                                        "rev": next_rev,
+                                                    });
+                                                    let bcast_str = bcast.to_string();
+                                                    for (other_id, tx) in &guard.clients {
+                                                        if other_id != cid && guard.is_path_allowed_for(other_id, &clean_rel) {
+                                                            let _ = tx.send(Message::Text(bcast_str.clone().into()));
+                                                        }
+                                                    }
+                                                    let _ = app_conn.emit("collab-doc-update", bcast);
+                                                }
+                                            }
+                                        } else if msg_type == "presence" {
+                                            let guard = room_conn.read().await;
+                                            if let Some(sender) = guard.participants.iter().find(|p| &p.id == cid) {
+                                                let mut bcast = val.clone();
+                                                if let Some(obj) = bcast.as_object_mut() {
+                                                    obj.insert("senderId".to_string(), json!(sender.id));
+                                                    obj.insert("senderName".to_string(), json!(sender.name));
+                                                    obj.insert("senderColor".to_string(), json!(sender.color));
+                                                    obj.insert("timestamp".to_string(), json!(now_ms()));
+                                                }
+                                                let s = bcast.to_string();
+                                                for (other_id, tx) in &guard.clients {
+                                                    if other_id != cid {
+                                                        let _ = tx.send(Message::Text(s.clone().into()));
+                                                    }
+                                                }
+                                                let _ = app_conn.emit("collab-presence", bcast);
+                                            }
+                                        } else if msg_type == "chat_send" {
+                                            let text = val.get("text").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                                            if text.is_empty() {
+                                                continue;
+                                            }
+                                            let mentions: Vec<String> = val
+                                                .get("mentions")
+                                                .and_then(|v| v.as_array())
+                                                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                                                .unwrap_or_default();
+                                            let file_tags: Vec<String> = val
+                                                .get("fileTags")
+                                                .and_then(|v| v.as_array())
+                                                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                                                .unwrap_or_default();
+
+                                            let chat_msg = {
+                                                let mut guard = room_conn.write().await;
+                                                let (sname, scolor) = guard
+                                                    .participants
+                                                    .iter()
+                                                    .find(|p| &p.id == cid)
+                                                    .map(|p| (p.name.clone(), p.color.clone()))
+                                                    .unwrap_or_else(|| ("Guest".to_string(), "#94a3b8".to_string()));
+                                                let msg_obj = CollabChatMessage {
+                                                    id: format!("c-{}-{}", now_ms(), guard.chat.len() + 1),
+                                                    sender_id: cid.clone(),
+                                                    sender_name: sname,
+                                                    sender_color: scolor,
+                                                    text,
+                                                    mentions,
+                                                    file_tags,
+                                                    timestamp: now_ms(),
+                                                };
+                                                guard.chat.push(msg_obj.clone());
+                                                if guard.chat.len() > 200 {
+                                                    let excess = guard.chat.len() - 200;
+                                                    guard.chat.drain(0..excess);
+                                                }
+                                                let frame = json!({ "type": "chat_message", "message": msg_obj }).to_string();
+                                                for tx in guard.clients.values() {
+                                                    let _ = tx.send(Message::Text(frame.clone().into()));
+                                                }
+                                                msg_obj
+                                            };
+                                            let _ = app_conn.emit("collab-chat-message", chat_msg);
+                                            emit_host_snapshot(&app_conn, &room_conn, &jurl, &hname).await;
+                                        }
+                                    }
                                 }
+                                _ => {}
                             }
                         }
 
@@ -640,6 +704,7 @@ pub async fn collab_host_start(
                             }
                             emit_host_snapshot(&app_conn, &room_conn, &jurl, &hname).await;
                         }
+                        ping_task.abort();
                         write_task.abort();
                     });
                 }
@@ -697,6 +762,25 @@ pub async fn collab_host_update_acl(
     Ok(())
 }
 
+async fn connect_ws_nodelay(
+    ws_url: &str,
+) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>, String> {
+    if let Some(host_port) = ws_url.strip_prefix("ws://") {
+        let addr_part = host_port.split('/').next().unwrap_or(host_port);
+        if let Ok(tcp) = TcpStream::connect(addr_part).await {
+            let _ = tcp.set_nodelay(true);
+            let maybe_tls = tokio_tungstenite::MaybeTlsStream::Plain(tcp);
+            if let Ok((ws, _)) = client_async_with_config(ws_url, maybe_tls, Some(ws_config())).await {
+                return Ok(ws);
+            }
+        }
+    }
+    let (ws, _) = connect_async_with_config(ws_url, Some(ws_config()), true)
+        .await
+        .map_err(|e| format!("Failed connecting to Collab host ({ws_url}): {e}"))?;
+    Ok(ws)
+}
+
 #[tauri::command]
 pub async fn collab_join(
     app: AppHandle,
@@ -714,13 +798,11 @@ pub async fn collab_join(
         format!("ws://{clean_url}")
     };
 
-    let (ws_stream, _) = connect_async(&ws_url)
-        .await
-        .map_err(|e| format!("Failed connecting to Collab host ({ws_url}): {e}"))?;
+    let first_ws = connect_ws_nodelay(&ws_url).await?;
 
-    let (mut ws_write, mut ws_read) = ws_stream.split();
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<String>();
-    let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    let out_tx_holder: Arc<RwLock<Option<mpsc::UnboundedSender<Message>>>> =
+        Arc::new(RwLock::new(None));
 
     let clean_name = if display_name.trim().is_empty() {
         "Guest".to_string()
@@ -731,6 +813,7 @@ pub async fn collab_join(
     let snap = Arc::new(RwLock::new(CollabSnapshot {
         active: true,
         mode: "guest".to_string(),
+        reconnecting: false,
         self_id: String::new(),
         self_name: clean_name.clone(),
         project_name: "Connecting...".to_string(),
@@ -746,105 +829,171 @@ pub async fn collab_join(
     {
         let mut guard = state.runtime.lock().await;
         *guard = CollabRuntime::Guest {
-            out_tx: out_tx.clone(),
+            out_tx: Arc::clone(&out_tx_holder),
             snapshot: Arc::clone(&snap),
-            shutdown_tx: Some(shutdown_tx),
+            stop_flag: Arc::clone(&stop_flag),
         };
     }
-
-    let hello = json!({
-        "type": "hello",
-        "name": clean_name,
-        "token": token.trim(),
-    })
-    .to_string();
-    let _ = out_tx.send(hello);
 
     let snap_read = Arc::clone(&snap);
     let app_read = app.clone();
     let runtime_arc = Arc::clone(&state.runtime);
+    let tok_owned = token.trim().to_string();
 
     tauri::async_runtime::spawn(async move {
-        let writer = tauri::async_runtime::spawn(async move {
-            while let Some(txt) = out_rx.recv().await {
-                if ws_write.send(Message::Text(txt.into())).await.is_err() {
-                    break;
-                }
-            }
-        });
+        let mut next_ws = Some(first_ws);
+        let mut attempts = 0usize;
 
-        loop {
-            tokio::select! {
-                _ = &mut shutdown_rx => {
-                    break;
-                }
-                next_msg = ws_read.next() => {
-                    let Some(msg_res) = next_msg else {
-                        break;
-                    };
-                    let Ok(msg) = msg_res else {
-                        break;
-                    };
-                    let Message::Text(raw) = msg else {
-                        if matches!(msg, Message::Close(_)) {
+        while !stop_flag.load(Ordering::SeqCst) {
+            let ws_stream = match next_ws.take() {
+                Some(ws) => ws,
+                None => match connect_ws_nodelay(&ws_url).await {
+                    Ok(ws) => {
+                        attempts = 0;
+                        ws
+                    }
+                    Err(_) => {
+                        attempts += 1;
+                        if attempts > 5 || stop_flag.load(Ordering::SeqCst) {
                             break;
                         }
-                        continue;
-                    };
-                    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
-                        continue;
-                    };
-                    let mtype = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                    match mtype {
-                        "welcome" => {
+                        {
                             let mut s = snap_read.write().await;
-                            s.active = true;
-                            s.mode = "guest".to_string();
-                            s.self_id = val.get("selfId").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            s.project_name = val.get("projectName").and_then(|v| v.as_str()).unwrap_or("Remote").to_string();
-                            s.access_mode = val.get("accessMode").and_then(|v| v.as_str()).unwrap_or("selected").to_string();
-                            s.allowed_paths = serde_json::from_value(val.get("allowedPaths").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
-                            s.participants = serde_json::from_value(val.get("participants").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
-                            s.allowed_files = serde_json::from_value(val.get("allowedFiles").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
-                            s.chat = serde_json::from_value(val.get("chatHistory").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                            s.reconnecting = true;
                             let _ = app_read.emit("collab-state", s.clone());
                         }
-                        "state_sync" => {
-                            let mut s = snap_read.write().await;
-                            s.access_mode = val.get("accessMode").and_then(|v| v.as_str()).unwrap_or(&s.access_mode).to_string();
-                            s.allowed_paths = serde_json::from_value(val.get("allowedPaths").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
-                            s.participants = serde_json::from_value(val.get("participants").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
-                            s.allowed_files = serde_json::from_value(val.get("allowedFiles").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
-                            let _ = app_read.emit("collab-state", s.clone());
-                        }
-                        "file_content" => {
-                            let _ = app_read.emit("collab-file-loaded", val);
-                        }
-                        "doc_update" => {
-                            let _ = app_read.emit("collab-doc-update", val);
-                        }
-                        "chat_message" => {
-                            if let Some(mval) = val.get("message") {
-                                if let Ok(chat_msg) = serde_json::from_value::<CollabChatMessage>(mval.clone()) {
-                                    {
-                                        let mut s = snap_read.write().await;
-                                        s.chat.push(chat_msg.clone());
-                                        let _ = app_read.emit("collab-state", s.clone());
-                                    }
-                                    let _ = app_read.emit("collab-chat-message", chat_msg);
-                                }
-                            }
-                        }
-                        "error" => {
-                            let _ = app_read.emit("collab-error", val);
-                        }
-                        _ => {}
+                        tokio::time::sleep(Duration::from_secs((attempts as u64).min(5))).await;
+                        continue;
+                    }
+                },
+            };
+
+            let (mut ws_write, mut ws_read) = ws_stream.split();
+            let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Message>();
+            *out_tx_holder.write().await = Some(out_tx.clone());
+
+            let writer = tauri::async_runtime::spawn(async move {
+                while let Some(msg) = out_rx.recv().await {
+                    if ws_write.send(msg).await.is_err() {
+                        break;
                     }
                 }
+            });
+
+            let ping_tx = out_tx.clone();
+            let pinger = tauri::async_runtime::spawn(async move {
+                let mut interval = tokio::time::interval(Duration::from_secs(10));
+                loop {
+                    interval.tick().await;
+                    if ping_tx.send(Message::Ping(vec![1].into())).is_err() {
+                        break;
+                    }
+                }
+            });
+
+            let hello = json!({
+                "type": "hello",
+                "name": clean_name,
+                "token": tok_owned,
+            })
+            .to_string();
+            let _ = out_tx.send(Message::Text(hello.into()));
+
+            let mut auth_failed = false;
+
+            while !stop_flag.load(Ordering::SeqCst) {
+                let Some(msg_res) = ws_read.next().await else {
+                    break;
+                };
+                let Ok(msg) = msg_res else {
+                    break;
+                };
+                match msg {
+                    Message::Ping(p) => {
+                        let _ = out_tx.send(Message::Pong(p));
+                    }
+                    Message::Pong(_) => {}
+                    Message::Close(_) => break,
+                    Message::Text(raw) => {
+                        let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+                            continue;
+                        };
+                        let mtype = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                        match mtype {
+                            "welcome" => {
+                                attempts = 0;
+                                let mut s = snap_read.write().await;
+                                s.active = true;
+                                s.mode = "guest".to_string();
+                                s.reconnecting = false;
+                                s.self_id = val.get("selfId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                                s.project_name = val.get("projectName").and_then(|v| v.as_str()).unwrap_or("Remote").to_string();
+                                s.access_mode = val.get("accessMode").and_then(|v| v.as_str()).unwrap_or("selected").to_string();
+                                s.allowed_paths = serde_json::from_value(val.get("allowedPaths").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                                s.participants = serde_json::from_value(val.get("participants").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                                s.allowed_files = serde_json::from_value(val.get("allowedFiles").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                                s.chat = serde_json::from_value(val.get("chatHistory").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                                let _ = app_read.emit("collab-state", s.clone());
+                            }
+                            "state_sync" => {
+                                let mut s = snap_read.write().await;
+                                s.access_mode = val.get("accessMode").and_then(|v| v.as_str()).unwrap_or(&s.access_mode).to_string();
+                                s.allowed_paths = serde_json::from_value(val.get("allowedPaths").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                                s.participants = serde_json::from_value(val.get("participants").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                                s.allowed_files = serde_json::from_value(val.get("allowedFiles").cloned().unwrap_or_else(|| json!([]))).unwrap_or_default();
+                                let _ = app_read.emit("collab-state", s.clone());
+                            }
+                            "file_content" => {
+                                let _ = app_read.emit("collab-file-loaded", val);
+                            }
+                            "doc_update" => {
+                                let _ = app_read.emit("collab-doc-update", val);
+                            }
+                            "presence" => {
+                                let _ = app_read.emit("collab-presence", val);
+                            }
+                            "chat_message" => {
+                                if let Some(mval) = val.get("message") {
+                                    if let Ok(chat_msg) = serde_json::from_value::<CollabChatMessage>(mval.clone()) {
+                                        {
+                                            let mut s = snap_read.write().await;
+                                            s.chat.push(chat_msg.clone());
+                                            let _ = app_read.emit("collab-state", s.clone());
+                                        }
+                                        let _ = app_read.emit("collab-chat-message", chat_msg);
+                                    }
+                                }
+                            }
+                            "error" => {
+                                if let Some(m) = val.get("message").and_then(|v| v.as_str()) {
+                                    if m.contains("пароль") || m.contains("токен") {
+                                        auth_failed = true;
+                                    }
+                                }
+                                let _ = app_read.emit("collab-error", val);
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
             }
+
+            pinger.abort();
+            writer.abort();
+            *out_tx_holder.write().await = None;
+
+            if auth_failed || stop_flag.load(Ordering::SeqCst) {
+                break;
+            }
+            {
+                let mut s = snap_read.write().await;
+                s.reconnecting = true;
+                let _ = app_read.emit("collab-state", s.clone());
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
         }
 
-        writer.abort();
         let mut rguard = runtime_arc.lock().await;
         if matches!(&*rguard, CollabRuntime::Guest { .. }) {
             *rguard = CollabRuntime::Off;
@@ -863,8 +1012,12 @@ pub async fn collab_request_file(
     let guard = state.runtime.lock().await;
     match &*guard {
         CollabRuntime::Guest { out_tx, .. } => {
-            out_tx
-                .send(json!({ "type": "open_file", "relPath": rel_path }).to_string())
+            let tx_guard = out_tx.read().await;
+            let tx = tx_guard
+                .as_ref()
+                .ok_or_else(|| "Reconnecting to host...".to_string())?;
+            let payload = json!({ "type": "open_file", "relPath": rel_path }).to_string();
+            tx.send(Message::Text(payload.into()))
                 .map_err(|e| format!("Failed requesting file: {e}"))?;
             Ok(())
         }
@@ -886,21 +1039,23 @@ pub async fn collab_send_doc_update(
     match &*guard {
         CollabRuntime::Off => Ok(()),
         CollabRuntime::Guest { out_tx, .. } => {
-            out_tx
-                .send(
-                    json!({
-                        "type": "update_file",
-                        "relPath": clean_rel,
-                        "content": content,
-                        "save": save,
-                    })
-                    .to_string(),
-                )
-                .map_err(|e| format!("Failed sending document update: {e}"))?;
+            let tx_guard = out_tx.read().await;
+            if let Some(tx) = tx_guard.as_ref() {
+                let payload = json!({
+                    "type": "update_file",
+                    "relPath": clean_rel,
+                    "content": content,
+                    "save": save,
+                })
+                .to_string();
+                let _ = tx.send(Message::Text(payload.into()));
+            }
             Ok(())
         }
         CollabRuntime::Host { room, host_name, .. } => {
             let mut wguard = room.write().await;
+            let next_rev = wguard.doc_revs.get(&clean_rel).copied().unwrap_or(0) + 1;
+            wguard.doc_revs.insert(clean_rel.clone(), next_rev);
             wguard.open_docs.insert(clean_rel.clone(), content.clone());
             let frame = json!({
                 "type": "doc_update",
@@ -909,12 +1064,68 @@ pub async fn collab_send_doc_update(
                 "authorId": "host",
                 "authorName": host_name,
                 "saved": save,
+                "rev": next_rev,
             })
             .to_string();
             for (cid, tx) in &wguard.clients {
                 if wguard.is_path_allowed_for(cid, &clean_rel) {
-                    let _ = tx.send(frame.clone());
+                    let _ = tx.send(Message::Text(frame.clone().into()));
                 }
+            }
+            Ok(())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn collab_send_presence(
+    state: State<'_, CollabState>,
+    payload: CollabPresencePayload,
+) -> Result<(), String> {
+    let guard = state.runtime.lock().await;
+    match &*guard {
+        CollabRuntime::Off => Ok(()),
+        CollabRuntime::Guest { out_tx, .. } => {
+            let tx_guard = out_tx.read().await;
+            if let Some(tx) = tx_guard.as_ref() {
+                let frame = json!({
+                    "type": "presence",
+                    "kind": payload.kind,
+                    "relPath": payload.rel_path,
+                    "line": payload.line,
+                    "col": payload.col,
+                    "selEndLine": payload.sel_end_line,
+                    "selEndCol": payload.sel_end_col,
+                    "x": payload.x,
+                    "y": payload.y,
+                    "pointerType": payload.pointer_type,
+                })
+                .to_string();
+                let _ = tx.send(Message::Text(frame.into()));
+            }
+            Ok(())
+        }
+        CollabRuntime::Host { room, host_name, .. } => {
+            let wguard = room.read().await;
+            let frame = json!({
+                "type": "presence",
+                "senderId": "host",
+                "senderName": host_name,
+                "senderColor": MEMBER_COLORS[0],
+                "kind": payload.kind,
+                "relPath": payload.rel_path,
+                "line": payload.line,
+                "col": payload.col,
+                "selEndLine": payload.sel_end_line,
+                "selEndCol": payload.sel_end_col,
+                "x": payload.x,
+                "y": payload.y,
+                "pointerType": payload.pointer_type,
+                "timestamp": now_ms(),
+            })
+            .to_string();
+            for tx in wguard.clients.values() {
+                let _ = tx.send(Message::Text(frame.clone().into()));
             }
             Ok(())
         }
@@ -937,16 +1148,18 @@ pub async fn collab_send_chat(
     match &*guard {
         CollabRuntime::Off => Err("Start or join a Collaboration session first.".to_string()),
         CollabRuntime::Guest { out_tx, .. } => {
-            out_tx
-                .send(
-                    json!({
-                        "type": "chat_send",
-                        "text": clean,
-                        "mentions": mentions,
-                        "fileTags": file_tags,
-                    })
-                    .to_string(),
-                )
+            let tx_guard = out_tx.read().await;
+            let tx = tx_guard
+                .as_ref()
+                .ok_or_else(|| "Reconnecting to host...".to_string())?;
+            let payload = json!({
+                "type": "chat_send",
+                "text": clean,
+                "mentions": mentions,
+                "fileTags": file_tags,
+            })
+            .to_string();
+            tx.send(Message::Text(payload.into()))
                 .map_err(|e| format!("Failed sending chat message: {e}"))?;
             Ok(())
         }
@@ -970,7 +1183,7 @@ pub async fn collab_send_chat(
                 }
                 let frame = json!({ "type": "chat_message", "message": msg }).to_string();
                 for tx in wguard.clients.values() {
-                    let _ = tx.send(frame.clone());
+                    let _ = tx.send(Message::Text(frame.clone().into()));
                 }
                 msg
             };

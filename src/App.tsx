@@ -27,6 +27,7 @@ import { AiPanel } from "./components/AiPanel";
 import { BuiltInBrowser } from "./components/BuiltInBrowser";
 import { CodeEditor } from "./components/CodeEditor";
 import { CollabPanel } from "./components/CollabPanel";
+import { CollabPointerOverlay } from "./components/CollabPointerOverlay";
 import { DiffViewer } from "./components/DiffViewer";
 import { FileTree } from "./components/FileTree";
 import { GitPanel } from "./components/GitPanel";
@@ -67,6 +68,7 @@ import {
 import type {
   BottomPanelMode,
   CollabChatMessage,
+  CollabPresenceEvent,
   CollabSnapshot,
   DocumentSymbolItem,
   EditorTab,
@@ -80,6 +82,9 @@ import type {
   PythonProjectInfo,
   PythonRunConfig,
   QuickFileItem,
+  RemoteEditorCursor,
+  RemoteScreenPointer,
+  RemoteTapRipple,
   SidebarView,
   TerminalTab,
   UpdateCheckResult,
@@ -206,11 +211,26 @@ export function App() {
     chat: [],
   });
   const [unreadCollabChat, setUnreadCollabChat] = useState(0);
+  const [showCollabPointers, setShowCollabPointers] = useState(
+    () => localStorage.getItem("velox.collabPointers") !== "0"
+  );
+  const [remoteEditorCursors, setRemoteEditorCursors] = useState<
+    Record<string, RemoteEditorCursor>
+  >({});
+  const [remoteScreenPointers, setRemoteScreenPointers] = useState<
+    Record<string, RemoteScreenPointer>
+  >({});
+  const [remoteTapRipples, setRemoteTapRipples] = useState<RemoteTapRipple[]>([]);
   const [browserSnapshotHtml, setBrowserSnapshotHtml] = useState<string | undefined>(
     undefined
   );
   const collabStateRef = useRef(collabSnapshot);
   collabStateRef.current = collabSnapshot;
+  const collabRevRef = useRef<Record<string, number>>({});
+  const collabLocalEditAtRef = useRef<Record<string, number>>({});
+  const collabDocSyncTimersRef = useRef<Record<string, number>>({});
+  const lastCursorEmitRef = useRef(0);
+  const lastPointerMoveEmitRef = useRef(0);
 
   const [currentVersion, setCurrentVersion] = useState("0.4.2");
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
@@ -499,24 +519,41 @@ export function App() {
   }, [workspacePath]);
 
   useEffect(() => {
+    localStorage.setItem("velox.collabPointers", showCollabPointers ? "1" : "0");
+  }, [showCollabPointers]);
+
+  useEffect(() => {
     let unlistenCollabState: (() => void) | undefined;
     let unlistenCollabFile: (() => void) | undefined;
     let unlistenCollabDoc: (() => void) | undefined;
     let unlistenCollabChat: (() => void) | undefined;
+    let unlistenCollabPresence: (() => void) | undefined;
     let unlistenCollabErr: (() => void) | undefined;
 
     void collabApi.status().then(setCollabSnapshot).catch(() => {});
 
     void listen<CollabSnapshot>("collab-state", (ev) => {
       setCollabSnapshot(ev.payload);
+      if (!ev.payload.active) {
+        setRemoteEditorCursors({});
+        setRemoteScreenPointers({});
+        setRemoteTapRipples([]);
+        collabRevRef.current = {};
+      }
     }).then((fn) => {
       unlistenCollabState = fn;
     });
 
-    void listen<{ relPath: string; content: string; readOnly: boolean }>(
+    void listen<{ relPath: string; content: string; readOnly: boolean; rev?: number }>(
       "collab-file-loaded",
       (ev) => {
-        const { relPath, content, readOnly } = ev.payload;
+        const { relPath, content, readOnly, rev } = ev.payload;
+        if (typeof rev === "number" && rev > 0) {
+          collabRevRef.current[relPath] = Math.max(
+            collabRevRef.current[relPath] ?? 0,
+            rev
+          );
+        }
         const tabId = `collab:${relPath}`;
         const title = relPath.split("/").pop() || relPath;
         setTabs((prev) => {
@@ -556,9 +593,22 @@ export function App() {
       authorId: string;
       authorName: string;
       saved: boolean;
+      rev?: number;
     }>("collab-doc-update", (ev) => {
-      const { relPath, content, authorId, saved } = ev.payload;
+      const { relPath, content, authorId, saved, rev } = ev.payload;
+      if (typeof rev === "number" && rev > 0) {
+        const prevRev = collabRevRef.current[relPath] ?? 0;
+        if (rev <= prevRev) return;
+        collabRevRef.current[relPath] = rev;
+      }
       if (authorId === collabStateRef.current.selfId) return;
+      if (
+        !saved &&
+        (collabDocSyncTimersRef.current[relPath] ||
+          Date.now() - (collabLocalEditAtRef.current[relPath] ?? 0) < 160)
+      ) {
+        return;
+      }
       setTabs((prev) =>
         prev.map((t) => {
           if (t.kind !== "file") return t;
@@ -577,6 +627,71 @@ export function App() {
       );
     }).then((fn) => {
       unlistenCollabDoc = fn;
+    });
+
+    void listen<CollabPresenceEvent>("collab-presence", (ev) => {
+      const p = ev.payload;
+      if (!p || p.senderId === collabStateRef.current.selfId) return;
+      const now = Date.now();
+      if (p.kind === "editor_cursor" && p.relPath && p.line && p.col) {
+        setRemoteEditorCursors((prev) => ({
+          ...prev,
+          [p.senderId]: {
+            senderId: p.senderId,
+            senderName: p.senderName,
+            senderColor: p.senderColor,
+            relPath: p.relPath!,
+            line: p.line!,
+            col: p.col!,
+            selEndLine: p.selEndLine,
+            selEndCol: p.selEndCol,
+            updatedAt: now,
+          },
+        }));
+      } else if (
+        (p.kind === "pointer_move" ||
+          p.kind === "pointer_click" ||
+          p.kind === "pointer_tap") &&
+        typeof p.x === "number" &&
+        typeof p.y === "number"
+      ) {
+        const clampedX = Math.min(1, Math.max(0, p.x));
+        const clampedY = Math.min(1, Math.max(0, p.y));
+        const pt =
+          p.pointerType || (p.kind === "pointer_tap" ? "touch" : "mouse");
+        setRemoteScreenPointers((prev) => ({
+          ...prev,
+          [p.senderId]: {
+            senderId: p.senderId,
+            senderName: p.senderName,
+            senderColor: p.senderColor,
+            x: clampedX,
+            y: clampedY,
+            pointerType: pt,
+            updatedAt: now,
+          },
+        }));
+        if (p.kind === "pointer_click" || p.kind === "pointer_tap") {
+          const rippleId = `${p.senderId}-${now}-${Math.random()
+            .toString(36)
+            .slice(2, 6)}`;
+          setRemoteTapRipples((prev) => [
+            ...prev.slice(-14),
+            {
+              id: rippleId,
+              senderId: p.senderId,
+              senderName: p.senderName,
+              senderColor: p.senderColor,
+              x: clampedX,
+              y: clampedY,
+              pointerType: pt,
+              createdAt: now,
+            },
+          ]);
+        }
+      }
+    }).then((fn) => {
+      unlistenCollabPresence = fn;
     });
 
     void listen<CollabChatMessage>("collab-chat-message", (ev) => {
@@ -606,9 +721,92 @@ export function App() {
       unlistenCollabFile?.();
       unlistenCollabDoc?.();
       unlistenCollabChat?.();
+      unlistenCollabPresence?.();
       unlistenCollabErr?.();
     };
   }, [notify]);
+
+  useEffect(() => {
+    if (!collabSnapshot.active) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const validIds = new Set(
+        collabStateRef.current.participants.map((m) => m.id)
+      );
+      setRemoteTapRipples((prev) =>
+        prev.filter((r) => now - r.createdAt < 950)
+      );
+      setRemoteScreenPointers((prev) => {
+        let changed = false;
+        const next: Record<string, RemoteScreenPointer> = {};
+        for (const [id, ptr] of Object.entries(prev)) {
+          if (now - ptr.updatedAt < 5000 && validIds.has(id)) {
+            next[id] = ptr;
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      setRemoteEditorCursors((prev) => {
+        let changed = false;
+        const next: Record<string, RemoteEditorCursor> = {};
+        for (const [id, cur] of Object.entries(prev)) {
+          if (validIds.has(id)) {
+            next[id] = cur;
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 550);
+    return () => window.clearInterval(timer);
+  }, [collabSnapshot.active]);
+
+  useEffect(() => {
+    if (!collabSnapshot.active || !showCollabPointers) return;
+
+    const emitPointer = (
+      kind: "pointer_move" | "pointer_click" | "pointer_tap",
+      clientX: number,
+      clientY: number,
+      pointerType: string
+    ) => {
+      const w = window.innerWidth || 1;
+      const h = window.innerHeight || 1;
+      const x = Math.min(1, Math.max(0, clientX / w));
+      const y = Math.min(1, Math.max(0, clientY / h));
+      void collabApi
+        .sendPresence({
+          kind,
+          x,
+          y,
+          pointerType,
+        })
+        .catch(() => {});
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const now = Date.now();
+      if (now - lastPointerMoveEmitRef.current < 35) return;
+      lastPointerMoveEmitRef.current = now;
+      emitPointer("pointer_move", e.clientX, e.clientY, e.pointerType || "mouse");
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      const pt = e.pointerType || "mouse";
+      const kind = pt === "touch" || pt === "pen" ? "pointer_tap" : "pointer_click";
+      emitPointer(kind, e.clientX, e.clientY, pt);
+    };
+
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerdown", onPointerDown, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [collabSnapshot.active, showCollabPointers]);
 
   useEffect(() => {
     let unlistenOut: (() => void) | undefined;
@@ -967,6 +1165,74 @@ export function App() {
   );
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
+
+  const getCollabRelPath = useCallback(
+    (tab: EditorTab) => {
+      if (tab.collabRelPath) return tab.collabRelPath;
+      if (workspacePath) {
+        const prefix = `${workspacePath.replace(/\\/g, "/").replace(/\/$/, "")}/`;
+        const norm = tab.path.replace(/\\/g, "/");
+        if (norm.startsWith(prefix)) return norm.slice(prefix.length);
+      }
+      return tab.title;
+    },
+    [workspacePath]
+  );
+
+  const scheduleCollabDocSync = useCallback((relPath: string, content: string) => {
+    collabLocalEditAtRef.current[relPath] = Date.now();
+    const prevTimer = collabDocSyncTimersRef.current[relPath];
+    if (prevTimer) {
+      window.clearTimeout(prevTimer);
+    }
+    collabDocSyncTimersRef.current[relPath] = window.setTimeout(() => {
+      delete collabDocSyncTimersRef.current[relPath];
+      void collabApi.sendDocUpdate(relPath, content, false).catch(() => {});
+    }, 75);
+  }, []);
+
+  const handleEditorCursorChange = useCallback(
+    (line: number, col: number, selEndLine?: number, selEndCol?: number) => {
+      setCursorPos({ line, col });
+      if (!collabStateRef.current.active || !activeTab || activeTab.kind !== "file") {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastCursorEmitRef.current < 45) return;
+      lastCursorEmitRef.current = now;
+      const relPath = getCollabRelPath(activeTab);
+      void collabApi
+        .sendPresence({
+          kind: "editor_cursor",
+          relPath,
+          line,
+          col,
+          selEndLine,
+          selEndCol,
+        })
+        .catch(() => {});
+    },
+    [activeTab, getCollabRelPath]
+  );
+
+  const activeRemoteEditorCursors = useMemo(() => {
+    if (
+      !collabSnapshot.active ||
+      !showCollabPointers ||
+      !activeTab ||
+      activeTab.kind !== "file"
+    ) {
+      return [];
+    }
+    const rel = getCollabRelPath(activeTab);
+    return Object.values(remoteEditorCursors).filter((c) => c.relPath === rel);
+  }, [
+    collabSnapshot.active,
+    showCollabPointers,
+    activeTab,
+    getCollabRelPath,
+    remoteEditorCursors,
+  ]);
 
   const activeIsJava = Boolean(
     activeTab?.kind === "file" && activeTab.path.toLowerCase().endsWith(".java")
@@ -1583,6 +1849,11 @@ export function App() {
             notify("У вас режим наблюдателя (только чтение).");
             return;
           }
+          const pendingTimer = collabDocSyncTimersRef.current[target.collabRelPath];
+          if (pendingTimer) {
+            window.clearTimeout(pendingTimer);
+            delete collabDocSyncTimersRef.current[target.collabRelPath];
+          }
           await collabApi.sendDocUpdate(target.collabRelPath, target.content, true);
           setTabs((prev) =>
             prev.map((t) =>
@@ -1600,6 +1871,11 @@ export function App() {
           const prefix = `${workspacePath.replace(/\\/g, "/").replace(/\/$/, "")}/`;
           const norm = target.path.replace(/\\/g, "/");
           const rel = norm.startsWith(prefix) ? norm.slice(prefix.length) : target.title;
+          const pendingTimer = collabDocSyncTimersRef.current[rel];
+          if (pendingTimer) {
+            window.clearTimeout(pendingTimer);
+            delete collabDocSyncTimersRef.current[rel];
+          }
           void collabApi.sendDocUpdate(rel, target.content, true).catch(() => {});
         }
         setTabs((prev) =>
@@ -2115,7 +2391,9 @@ export function App() {
             workspaceFiles={workspaceFiles}
             collab={collabSnapshot}
             unreadChatCount={unreadCollabChat}
+            showPointers={showCollabPointers}
             language={settings.language}
+            onToggleShowPointers={() => setShowCollabPointers((v) => !v)}
             onClearUnread={() => setUnreadCollabChat(0)}
             onOpenTaggedFile={(rel) => void openTaggedCollabFile(rel)}
             onNotify={notify}
@@ -3005,6 +3283,7 @@ export function App() {
                         jumpCol={activeTab.jumpCol}
                         settings={settings}
                         diagnostics={diagnosticsByFile[activeTab.path] ?? []}
+                        remoteCursors={activeRemoteEditorCursors}
                         onChange={(value) => {
                           setTabs((prev) =>
                             prev.map((t) =>
@@ -3018,26 +3297,11 @@ export function App() {
                             )
                           );
                           if (collabSnapshot.active) {
-                            const rel =
-                              activeTab.collabRelPath ??
-                              (workspacePath &&
-                              activeTab.path
-                                .replace(/\\/g, "/")
-                                .startsWith(
-                                  `${workspacePath.replace(/\\/g, "/").replace(/\/$/, "")}/`
-                                )
-                                ? activeTab.path
-                                    .replace(/\\/g, "/")
-                                    .slice(
-                                      workspacePath.replace(/\\/g, "/").replace(/\/$/, "")
-                                        .length + 1
-                                    )
-                                : activeTab.title);
-                            void collabApi.sendDocUpdate(rel, value, false).catch(() => {});
+                            scheduleCollabDocSync(getCollabRelPath(activeTab), value);
                           }
                         }}
                         onSave={() => void saveTab(activeTab.id)}
-                        onCursorChange={(line, col) => setCursorPos({ line, col })}
+                        onCursorChange={handleEditorCursorChange}
                         onSymbolsChange={setActiveSymbols}
                         onGoToLocation={(p, l, c) => void openFileTab(p, l, c)}
                       />
@@ -3063,6 +3327,7 @@ export function App() {
                   jumpCol={activeTab.jumpCol}
                   settings={settings}
                   diagnostics={diagnosticsByFile[activeTab.path] ?? []}
+                  remoteCursors={activeRemoteEditorCursors}
                   onChange={(value) => {
                     setTabs((prev) =>
                       prev.map((t) =>
@@ -3076,26 +3341,11 @@ export function App() {
                       )
                     );
                     if (collabSnapshot.active) {
-                      const rel =
-                        activeTab.collabRelPath ??
-                        (workspacePath &&
-                        activeTab.path
-                          .replace(/\\/g, "/")
-                          .startsWith(
-                            `${workspacePath.replace(/\\/g, "/").replace(/\/$/, "")}/`
-                          )
-                          ? activeTab.path
-                              .replace(/\\/g, "/")
-                              .slice(
-                                workspacePath.replace(/\\/g, "/").replace(/\/$/, "")
-                                  .length + 1
-                              )
-                          : activeTab.title);
-                      void collabApi.sendDocUpdate(rel, value, false).catch(() => {});
+                      scheduleCollabDocSync(getCollabRelPath(activeTab), value);
                     }
                   }}
                   onSave={() => void saveTab(activeTab.id)}
-                  onCursorChange={(line, col) => setCursorPos({ line, col })}
+                  onCursorChange={handleEditorCursorChange}
                   onSymbolsChange={setActiveSymbols}
                   onGoToLocation={(p, l, c) => void openFileTab(p, l, c)}
                 />
@@ -3297,6 +3547,13 @@ export function App() {
           setMobileProjectsOpen(false);
           void openSystemFolderPicker();
         }}
+      />
+
+      <CollabPointerOverlay
+        pointers={Object.values(remoteScreenPointers)}
+        ripples={remoteTapRipples}
+        visible={collabSnapshot.active && showCollabPointers}
+        language={settings.language}
       />
     </div>
   );
