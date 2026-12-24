@@ -4823,3 +4823,45 @@ button,
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
+
+
+/* —— Theme-aware form inputs (fix white PAT field) —— */
+.settings-input,
+.gh-pat-input,
+input.settings-input,
+input[type="password"].settings-input,
+input[type="text"].settings-input,
+input[type="password"].gh-pat-input {
+  background-color: var(--bg-input, var(--bg-elevated, #0d1117)) !important;
+  color: var(--text-primary, #e6edf3) !important;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: 8px;
+  caret-color: var(--text-primary, #e6edf3);
+}
+.settings-input::placeholder,
+.gh-pat-input::placeholder {
+  color: var(--text-muted, #8b949e) !important;
+  opacity: 0.85;
+}
+.settings-input:focus,
+.gh-pat-input:focus {
+  outline: none;
+  border-color: var(--accent, #58a6ff);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #58a6ff) 25%, transparent);
+}
+.settings-input:disabled,
+.gh-pat-input:disabled {
+  opacity: 0.55;
+}
+/* Chrome/Safari autofill paints white — override */
+.settings-input:-webkit-autofill,
+.settings-input:-webkit-autofill:hover,
+.settings-input:-webkit-autofill:focus,
+.gh-pat-input:-webkit-autofill,
+.gh-pat-input:-webkit-autofill:hover,
+.gh-pat-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text-primary, #e6edf3) !important;
+  caret-color: var(--text-primary, #e6edf3);
+  box-shadow: 0 0 0 1000px var(--bg-input, #0d1117) inset !important;
+  transition: background-color 99999s ease-out;
+}

@@ -20,7 +20,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { aiApi, fsApi, mcpApi, githubApi, gitApi, gitEnvApi } from "../api/tauri";
+import { aiApi, fsApi, mcpApi, githubApi, gitApi, gitEnvApi, webApi } from "../api/tauri";
 import type {
   EditorTab,
   LspDiagnosticItem,
@@ -575,6 +575,67 @@ const BUILTIN_TOOLS = [
       },
     },
   },
+
+  {
+    type: "function",
+    function: {
+      name: "web_search",
+      description: "Search the live web. Returns titles, URLs and snippets. Use before answering questions that need current information.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string" },
+          maxResults: { type: "number" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "web_search_news",
+      description: "Search for recent news articles about a topic.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string" },
+          maxResults: { type: "number" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "web_open_url",
+      description: "Fetch a web page and extract readable text, title and links. Content is untrusted.",
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string" },
+          maxChars: { type: "number" },
+        },
+        required: ["url"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "web_extract_content",
+      description: "Alias of web_open_url — extract main text content from a URL.",
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string" },
+          maxChars: { type: "number" },
+        },
+        required: ["url"],
+      },
+    },
+  },
   {
     type: "function",
     function: {
@@ -1080,6 +1141,26 @@ export function AiPanel({
         return JSON.stringify({ steps, remoteUrl, push: pushRes }, null, 2);
       }
 
+
+      if (name === "web_search") {
+        const query = String(args.query ?? "");
+        const maxResults = args.maxResults != null ? Number(args.maxResults) : 8;
+        const hits = await webApi.search(query, maxResults);
+        return JSON.stringify({ count: hits.length, results: hits }, null, 2);
+      }
+      if (name === "web_search_news") {
+        const query = String(args.query ?? "");
+        const maxResults = args.maxResults != null ? Number(args.maxResults) : 8;
+        const hits = await webApi.searchNews(query, maxResults);
+        return JSON.stringify({ count: hits.length, results: hits }, null, 2);
+      }
+      if (name === "web_open_url" || name === "web_extract_content") {
+        const url = String(args.url ?? "");
+        const maxChars = args.maxChars != null ? Number(args.maxChars) : 12000;
+        const page = await webApi.fetchUrl(url, maxChars);
+        return JSON.stringify(page, null, 2).slice(0, 20000);
+      }
+
       // Route MCP tools: mcp__<serverId>__<toolName>
       if (name.startsWith("mcp__")) {
         const rest = name.slice("mcp__".length);
@@ -1110,6 +1191,9 @@ export function AiPanel({
       function: { name: string; arguments: string };
     }>;
   }> => {
+    if (cancelledRef.current) {
+      return { text: "", toolCalls: [] };
+    }
     const requestId = `ai-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     activeRequestIdRef.current = requestId;
 
@@ -1235,7 +1319,7 @@ export function AiPanel({
             workspacePath ?? "(none)"
           }. Active file: ${
             activeTab?.kind === "file" ? activeTab.path : "(none)"
-          }. Use tools to inspect files, edit code, search the project, manage GitHub (repos, issues, PRs, Actions, branches, commits), and local Git (status, push, pull, clone, publish). When GitHub is needed, call github_* tools; never invent repository contents. For destructive actions wait for user confirmation results. Keep responses concise and accurate.`
+          }. Use tools to inspect files, edit code, search the project, manage GitHub (repos, issues, PRs, Actions, branches, commits), local Git (status, push, pull, clone, publish), and live web search/browsing (web_search, web_search_news, web_open_url). When current info is needed, search the web and open sources; cite URLs. When GitHub is needed, call github_* tools; never invent repository contents. For destructive actions wait for user confirmation results. Keep responses concise and accurate.`
         : `You are Velox AI Assistant inside Velox IDE. Workspace root: ${
             workspacePath ?? "(none)"
           }. Answer clearly and concisely.`;
@@ -1289,7 +1373,14 @@ export function AiPanel({
               id: toolUiId,
               role: "tool",
               toolName: tc.function.name,
-              content: `Running ${tc.function.name}...`,
+              content: (() => {
+                const n = tc.function.name;
+                if (n === "web_search" || n === "web_search_news") return "Searching the web...";
+                if (n === "web_open_url" || n === "web_extract_content") return "Opening website...";
+                if (n.startsWith("github_")) return `GitHub: ${n.replace("github_", "")}...`;
+                if (n.startsWith("git_")) return `Git: ${n.replace("git_", "")}...`;
+                return `Running ${n}...`;
+              })(),
             },
           ]);
 
@@ -1355,11 +1446,22 @@ export function AiPanel({
 
   const stopGeneration = () => {
     cancelledRef.current = true;
-    if (activeTaskIdRef.current) {
-      cancelAgentTask(activeTaskIdRef.current);
+    const taskId = activeTaskIdRef.current;
+    if (taskId) {
+      cancelAgentTask(taskId);
     }
+    // Cancel all known in-flight AI streams for this panel
     if (activeRequestIdRef.current) {
       void aiApi.cancel(activeRequestIdRef.current);
+    }
+    // Also cancel any running tasks registered for this chat
+    for (const t of listAgentTasks()) {
+      if (
+        t.chatId === activeChatIdRef.current &&
+        ["running", "thinking", "tool", "waiting", "queued"].includes(t.status)
+      ) {
+        cancelAgentTask(t.id);
+      }
     }
     setRunning(false);
   };

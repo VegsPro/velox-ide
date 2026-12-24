@@ -577,3 +577,15 @@ export const gitEnvApi = {
   openInstall: () => invoke<GitEnvStatus>("git_env_open_install"),
   tryInstall: () => invoke<GitEnvStatus>("git_env_try_install"),
 };
+
+
+export type WebSearchHit = { title: string; url: string; snippet: string };
+
+export const webApi = {
+  search: (query: string, maxResults?: number) =>
+    invoke<WebSearchHit[]>("web_search", { query, maxResults }),
+  searchNews: (query: string, maxResults?: number) =>
+    invoke<WebSearchHit[]>("web_search_news", { query, maxResults }),
+  fetchUrl: (url: string, maxChars?: number) =>
+    invoke<Record<string, unknown>>("web_fetch_url", { url, maxChars }),
+};

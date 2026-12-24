@@ -2256,7 +2256,7 @@ export function App() {
     />
   ) : null;
 
-  const sidebarEl = sidebarOpen ? (
+  const sidebarEl = (
     <>
       {settings.sidebarPosition === "right" && (
         <div
@@ -2265,7 +2265,17 @@ export function App() {
           role="separator"
         />
       )}
-      <aside className="sidebar" style={{ width: `${sidebarWidth}px` }}>
+      <aside
+        className={"sidebar" + (sidebarOpen ? "" : " sidebar-collapsed")}
+        style={{
+          width: sidebarOpen ? `${sidebarWidth}px` : 0,
+          minWidth: sidebarOpen ? undefined : 0,
+          display: sidebarOpen ? undefined : "none",
+          overflow: "hidden",
+          pointerEvents: sidebarOpen ? undefined : "none",
+        }}
+        aria-hidden={!sidebarOpen}
+      >
         {sidebarView === "explorer" && (
           <FileTree
             workspacePath={workspacePath}
@@ -2419,7 +2429,7 @@ export function App() {
         />
       )}
     </>
-  ) : null;
+  );
 
   const hasWallpaper = wallpaperCssValue !== "none";
 
