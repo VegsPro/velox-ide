@@ -51,6 +51,7 @@ interface AiPanelProps {
   onOpenSettings: () => void;
   onFileModified: (path: string) => void;
   onNotify: (msg: string) => void;
+  visible?: boolean;
 }
 
 interface ChatMessage {
