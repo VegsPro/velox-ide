@@ -20,7 +20,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { aiApi, fsApi, mcpApi, githubApi, gitApi } from "../api/tauri";
+import { aiApi, fsApi, mcpApi, githubApi, gitApi, gitEnvApi } from "../api/tauri";
 import type {
   EditorTab,
   LspDiagnosticItem,
@@ -28,6 +28,17 @@ import type {
   VeloxSettings,
 } from "../types";
 import { getStrings } from "../utils/i18n";
+import {
+  activeAgentTaskCount,
+  cancelAgentTask,
+  completeAgentTask,
+  createAgentTask,
+  isTaskCancelled,
+  listAgentTasks,
+  subscribeAgentTasks,
+  updateAgentTask,
+  type AgentTask,
+} from "../utils/agentRuntime";
 
 interface AiPanelProps {
   workspacePath: string | null;
@@ -599,6 +610,7 @@ export function AiPanel({
   onOpenSettings,
   onFileModified,
   onNotify,
+  visible = true,
 }: AiPanelProps) {
   const initialStore = useRef(loadStoredSessions());
   const [sessions, setSessions] = useState<AiChatSession[]>(
@@ -658,6 +670,12 @@ export function AiPanel({
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
   const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
   const [approval, setApproval] = useState<PendingCommandApproval | null>(null);
+  const [bgTasks, setBgTasks] = useState<AgentTask[]>(() => listAgentTasks());
+  const activeTaskIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return subscribeAgentTasks(() => setBgTasks(listAgentTasks()));
+  }, []);
 
   const activeChatIdRef = useRef<string>(activeChatId);
   activeChatIdRef.current = activeChatId;
@@ -679,7 +697,6 @@ export function AiPanel({
   }, [sessions, activeChatId]);
 
   const handleNewChat = () => {
-    if (running) return;
     const fresh = createEmptySession(mode);
     setSessions((prev) => [fresh, ...prev]);
     setActiveChatId(fresh.id);
@@ -688,14 +705,7 @@ export function AiPanel({
   };
 
   const handleSelectChat = (id: string) => {
-    if (running) {
-      onNotify(
-        settings.language === "ru"
-          ? "Дождитесь завершения ответа или остановите генерацию."
-          : "Wait for response or stop generation before switching chats."
-      );
-      return;
-    }
+    // Allow switching chats while agent runs in background
     setActiveChatId(id);
     activeChatIdRef.current = id;
     setHistoryOpen(false);
@@ -981,6 +991,16 @@ export function AiPanel({
         const res = await gitApi.remoteInfo(workspacePath);
         return JSON.stringify(res, null, 2);
       }
+      if (name === "git_push_changes" || name === "git_pull_changes" || name === "git_clone_repo" || name === "github_publish_project") {
+        try {
+          const ge = await gitEnvApi.check();
+          if (!ge.available) {
+            return `Git is not installed. ${ge.installHint} Open Settings → Git & Tools to install.`;
+          }
+        } catch (e) {
+          return `Git check failed: ${String(e)}`;
+        }
+      }
       if (name === "git_push_changes") {
         if (!workspacePath) return "No workspace folder open.";
         const ok = await askCommandApproval(
@@ -1191,6 +1211,8 @@ export function AiPanel({
     setAttachments([]);
     setRunning(true);
     cancelledRef.current = false;
+    const taskId = createAgentTask(activeChatIdRef.current, promptText);
+    activeTaskIdRef.current = taskId;
 
     const mcpTools = connectedMcpServers.flatMap((srv) =>
       srv.tools.map((t) => ({
@@ -1228,7 +1250,8 @@ export function AiPanel({
 
     try {
       for (let turn = 0; turn < 10; turn++) {
-        if (cancelledRef.current) break;
+        if (cancelledRef.current || isTaskCancelled(taskId)) break;
+        updateAgentTask(taskId, { status: "thinking" });
 
         const assistantUiId = `a-${Date.now()}-${turn}`;
         setMessages((prev) => [
@@ -1253,7 +1276,11 @@ export function AiPanel({
         });
 
         for (const tc of result.toolCalls) {
-          if (cancelledRef.current) break;
+          if (cancelledRef.current || isTaskCancelled(taskId)) break;
+          updateAgentTask(taskId, {
+            status: "tool",
+            currentTool: tc.function.name,
+          });
           const toolUiId = `t-${Date.now()}-${tc.id}`;
           setMessages((prev) => [
             ...prev,
@@ -1297,13 +1324,39 @@ export function AiPanel({
           content: `Error: ${String(err)}`,
         },
       ]);
+      completeAgentTask(taskId, String(err));
     } finally {
-      setRunning(false);
+      if (!isTaskCancelled(taskId)) {
+        const t = listAgentTasks().find((x) => x.id === taskId);
+        if (t && t.status !== "failed" && t.status !== "cancelled") {
+          completeAgentTask(taskId);
+        }
+      }
+      if (activeTaskIdRef.current === taskId) {
+        activeTaskIdRef.current = null;
+      }
+      // Only clear running if no other tasks for this panel session
+      if (activeAgentTaskCount() === 0) {
+        setRunning(false);
+      } else {
+        setRunning(activeAgentTaskCount() > 0);
+      }
+      // Notify when completed in background (panel hidden)
+      if (!visible) {
+        onNotify(
+          settings.language === "ru"
+            ? "Агент завершил задачу в фоне"
+            : "Agent finished a background task"
+        );
+      }
     }
   };
 
   const stopGeneration = () => {
     cancelledRef.current = true;
+    if (activeTaskIdRef.current) {
+      cancelAgentTask(activeTaskIdRef.current);
+    }
     if (activeRequestIdRef.current) {
       void aiApi.cancel(activeRequestIdRef.current);
     }
@@ -1321,6 +1374,31 @@ export function AiPanel({
 
   return (
     <div className="sidebar-pane ai-panel">
+      {bgTasks.some((t) =>
+        ["running", "thinking", "tool", "waiting", "queued"].includes(t.status)
+      ) && (
+        <div className="agent-bg-banner">
+          <span>
+            Agent ·{" "}
+            {
+              bgTasks.filter((t) =>
+                ["running", "thinking", "tool", "waiting", "queued"].includes(
+                  t.status
+                )
+              ).length
+            }{" "}
+            active
+          </span>
+          <button
+            type="button"
+            className="agent-bg-stop"
+            onClick={stopGeneration}
+            title="Stop"
+          >
+            Stop
+          </button>
+        </div>
+      )}
       <div className="sidebar-header">
         <span className="sidebar-title">
           <Sparkles size={12} /> {s.aiTitle}

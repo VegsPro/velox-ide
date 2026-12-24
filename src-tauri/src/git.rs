@@ -34,7 +34,8 @@ pub struct GitDiffResult {
 }
 
 fn run_git(root_path: &str, args: &[&str]) -> Result<std::process::Output, String> {
-    let mut cmd = Command::new("git");
+    let bin = crate::git_env::resolved_git_bin();
+    let mut cmd = Command::new(&bin);
     cmd.args(args).current_dir(root_path);
     #[cfg(windows)]
     {
@@ -249,7 +250,8 @@ pub struct GitOpResult {
 }
 
 fn run_git_env(root_path: &str, args: &[&str], extra_env: &[(&str, &str)]) -> Result<std::process::Output, String> {
-    let mut cmd = Command::new("git");
+    let bin = crate::git_env::resolved_git_bin();
+    let mut cmd = Command::new(&bin);
     cmd.args(args).current_dir(root_path);
     for (k, v) in extra_env {
         cmd.env(k, v);
@@ -453,7 +455,8 @@ pub fn git_clone(
         }
     }
 
-    let mut cmd = Command::new("git");
+    let bin = crate::git_env::resolved_git_bin();
+    let mut cmd = Command::new(&bin);
     cmd.args(["clone", &clone_url, &target_dir]);
     for (k, v) in &env_pairs {
         cmd.env(k, v);

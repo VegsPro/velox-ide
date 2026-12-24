@@ -4657,3 +4657,169 @@ button,
     opacity: 0.55;
   }
 }
+
+
+/* —— GitHub Settings —— */
+.gh-settings { gap: 14px; }
+.gh-hero-card,
+.gh-connected-card {
+  background: color-mix(in srgb, var(--bg-elevated, #161b22) 92%, transparent);
+  border: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+  border-radius: 12px;
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: veloxFadeIn 0.28s ease;
+}
+.gh-hero-logo {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.06);
+  color: var(--text-primary, #e6edf3);
+}
+.gh-hero-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.gh-hero-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted, #8b949e);
+}
+.gh-pat-box { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.gh-pat-input { font-family: var(--font-mono, monospace); }
+.gh-secure-hint { font-size: 12px; }
+.gh-connect-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  min-height: 36px;
+}
+.gh-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.gh-avatar {
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(255,255,255,0.1);
+}
+.gh-avatar-fallback {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255,255,255,0.05);
+}
+.gh-profile-name { font-weight: 600; font-size: 15px; }
+.gh-profile-login { font-size: 12px; color: var(--text-muted, #8b949e); }
+.gh-badge-connected {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(46, 160, 67, 0.18);
+  color: #3fb950;
+}
+.gh-badge-missing {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(248, 81, 73, 0.15);
+  color: #f85149;
+}
+.gh-profile-link {
+  font-size: 12px;
+  color: var(--accent, #58a6ff);
+  text-decoration: none;
+  word-break: break-all;
+}
+.gh-profile-link:hover { text-decoration: underline; }
+.gh-caps-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gh-cap-chip {
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.06);
+  color: var(--text-muted, #8b949e);
+}
+.gh-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.settings-btn.danger {
+  border-color: rgba(248, 81, 73, 0.35);
+  color: #f85149;
+}
+.gh-error { margin-top: 8px; }
+.git-env-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.git-path, .git-install-cmd {
+  font-size: 11px;
+  word-break: break-all;
+  opacity: 0.85;
+}
+.git-install-cmd {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0,0,0,0.25);
+}
+
+/* Agent background banner */
+.agent-bg-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 11px;
+  background: color-mix(in srgb, var(--accent, #3b82f6) 18%, transparent);
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  color: var(--text-primary, #e6edf3);
+}
+.agent-bg-stop {
+  border: 1px solid rgba(255,255,255,0.12);
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.agent-bg-stop:hover {
+  background: rgba(255,255,255,0.06);
+}
+@keyframes veloxFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}

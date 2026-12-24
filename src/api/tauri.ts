@@ -558,3 +558,22 @@ export const githubApi = {
   agentContext: (owner?: string, repo?: string) =>
     invoke<unknown>("github_agent_context", { owner, repo }),
 };
+
+
+export type GitEnvStatus = {
+  available: boolean;
+  version: string | null;
+  path: string | null;
+  execPath?: string | null;
+  status: string;
+  platform: string;
+  installHint: string;
+  canAutoInstall: boolean;
+  installCommand: string | null;
+};
+
+export const gitEnvApi = {
+  check: () => invoke<GitEnvStatus>("git_env_check"),
+  openInstall: () => invoke<GitEnvStatus>("git_env_open_install"),
+  tryInstall: () => invoke<GitEnvStatus>("git_env_try_install"),
+};

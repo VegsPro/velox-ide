@@ -173,6 +173,7 @@ export interface IdeStrings {
   catTerminal: string;
   catAi: string;
   catGithub: string;
+  catGitTools: string;
   githubDesc: string;
   githubConnect: string;
   githubDisconnect: string;
@@ -350,6 +351,7 @@ const EN_STRINGS: IdeStrings = {
   catTerminal: "Terminal",
   catAi: "AI & Autocomplete",
   catGithub: "GitHub",
+  catGitTools: "Git & Tools",
   githubDesc: "Connect GitHub so the AI Agent can manage repositories, issues, PRs and Actions.",
   githubConnect: "Connect GitHub",
   githubDisconnect: "Disconnect",
@@ -527,6 +529,7 @@ const RU_STRINGS: IdeStrings = {
   catTerminal: "Терминал",
   catAi: "ИИ-агент и автодополнение",
   catGithub: "GitHub",
+  catGitTools: "Git и инструменты",
   githubDesc: "Подключите GitHub, чтобы AI Agent мог работать с репозиториями, Issues, PR и Actions.",
   githubConnect: "Подключить GitHub",
   githubDisconnect: "Отключить",

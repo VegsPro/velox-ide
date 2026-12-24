@@ -2357,7 +2357,17 @@ export function App() {
             }}
           />
         )}
-        {sidebarView === "ai" && (
+        <div
+          className="sidebar-pane-host"
+          style={{
+            display: sidebarView === "ai" ? "flex" : "none",
+            flexDirection: "column",
+            flex: 1,
+            minHeight: 0,
+            height: "100%",
+          }}
+          aria-hidden={sidebarView !== "ai"}
+        >
           <AiPanel
             workspacePath={workspacePath}
             activeTab={activeTab}
@@ -2369,8 +2379,9 @@ export function App() {
             onOpenSettings={openSettingsTab}
             onFileModified={(p) => void handleAiModifiedFile(p)}
             onNotify={notify}
+            visible={sidebarView === "ai"}
           />
-        )}
+        </div>
         {sidebarView === "mcp" && (
           <McpPanel
             settings={settings}

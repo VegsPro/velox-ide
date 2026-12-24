@@ -2,6 +2,7 @@ mod ai;
 mod collab;
 mod fs_ops;
 mod git;
+mod git_env;
 mod github;
 mod java;
 mod lsp;
@@ -70,6 +71,9 @@ pub fn run() {
             git::git_clone,
             git::git_checkout_branch,
             git::git_current_remote_url,
+            git_env::git_env_check,
+            git_env::git_env_open_install,
+            git_env::git_env_try_install,
             lsp::lsp_start,
             lsp::lsp_stop,
             lsp::lsp_status,

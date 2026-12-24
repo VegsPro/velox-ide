@@ -18,7 +18,7 @@ import {
   Terminal,
   Type,
 } from "lucide-react";
-import { lspApi, pickBackgroundImageFile, proxyApi, settingsApi, githubApi, type GithubAuthStatus} from "../api/tauri";
+import { lspApi, pickBackgroundImageFile, proxyApi, settingsApi, githubApi, type GithubAuthStatus, gitEnvApi} from "../api/tauri";
 // githubApi imported below if needed
 import {
   CUSTOM_CSS_PRESETS,
@@ -69,6 +69,7 @@ type SettingsCategory =
   | "terminal"
   | "ai"
   | "github"
+  | "gittools"
   | "proxy"
   | "lsp"
   | "updates"
@@ -162,6 +163,17 @@ export function SettingsView({
   const [githubTokenInput, setGithubTokenInput] = useState("");
   const [githubBusy, setGithubBusy] = useState(false);
   const [githubError, setGithubError] = useState<string | null>(null);
+  const [gitEnvStatus, setGitEnvStatus] = useState<{
+    available: boolean;
+    version: string | null;
+    path: string | null;
+    status: string;
+    platform: string;
+    installHint: string;
+    canAutoInstall: boolean;
+    installCommand: string | null;
+  } | null>(null);
+  const [gitEnvBusy, setGitEnvBusy] = useState(false);
   const [filter, setFilter] = useState("");
   const [settingsPath, setSettingsPath] = useState<string>(
     "~/.velox-ide/settings.json"
@@ -309,6 +321,7 @@ export function SettingsView({
     { id: "terminal", label: s.catTerminal, icon: <Terminal size={15} /> },
     { id: "ai", label: s.catAi, icon: <Sparkles size={15} /> },
     { id: "github", label: s.catGithub ?? "GitHub", icon: <Github size={15} /> },
+    { id: "gittools", label: s.catGitTools ?? "Git & Tools", icon: <Terminal size={15} /> },
     { id: "proxy", label: s.catProxy, icon: <Globe size={15} /> },
     { id: "lsp", label: s.catLsp, icon: <Cpu size={15} /> },
     { id: "updates", label: s.catUpdates, icon: <Download size={15} /> },
@@ -1642,9 +1655,8 @@ export function SettingsView({
             )}
 
           {(q || category === "github") &&
-            (!q ||
-              "github token connect disconnect".includes(q)) && (
-              <section className="settings-section">
+            (!q || "github token connect disconnect".includes(q)) && (
+              <section className="settings-section gh-settings">
                 <div className="settings-section-head">
                   <h3>{s.catGithub ?? "GitHub"}</h3>
                   <p className="settings-desc">
@@ -1653,125 +1665,258 @@ export function SettingsView({
                   </p>
                 </div>
 
-                {githubStatus?.connected ? (
-                  <div className="settings-card" style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                    {githubStatus.avatarUrl ? (
-                      <img
-                        src={githubStatus.avatarUrl}
-                        alt=""
-                        width={40}
-                        height={40}
-                        style={{ borderRadius: 20 }}
-                      />
-                    ) : (
-                      <Github size={32} />
-                    )}
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 600 }}>
-                        {githubStatus.name || githubStatus.login}
-                      </div>
-                      <div className="settings-desc">
-                        @{githubStatus.login} · {githubStatus.authType}
-                      </div>
-                      {githubStatus.htmlUrl && (
-                        <a href={githubStatus.htmlUrl} target="_blank" rel="noreferrer">
-                          {githubStatus.htmlUrl}
-                        </a>
-                      )}
+                {!githubStatus?.connected ? (
+                  <div className="gh-hero-card">
+                    <div className="gh-hero-logo">
+                      <Github size={36} strokeWidth={1.5} />
                     </div>
-                    <button
-                      className="settings-btn"
-                      disabled={githubBusy}
-                      onClick={async () => {
-                        setGithubBusy(true);
-                        setGithubError(null);
-                        try {
-                          await githubApi.disconnect();
-                          setGithubStatus({
-                            connected: false,
-                            login: null,
-                            name: null,
-                            avatarUrl: null,
-                            htmlUrl: null,
-                            authType: null,
-                            scopes: [],
-                          });
-                          onNotify(s.githubDisconnected ?? "GitHub disconnected");
-                        } catch (e) {
-                          setGithubError(String(e));
-                        } finally {
-                          setGithubBusy(false);
-                        }
-                      }}
-                    >
-                      {s.githubDisconnect ?? "Disconnect"}
-                    </button>
+                    <h4 className="gh-hero-title">GitHub Integration</h4>
+                    <p className="gh-hero-desc">
+                      {settings.language === "ru"
+                        ? "Репозитории, Issues, Pull Requests и Actions — прямо из AI Agent."
+                        : "Repositories, Issues, Pull Requests and Actions — right from the AI Agent."}
+                    </p>
+                    <div className="gh-pat-box">
+                      <label className="settings-label">
+                        {s.githubPatLabel ?? "Personal Access Token"}
+                      </label>
+                      <input
+                        className="settings-input gh-pat-input"
+                        type="password"
+                        value={githubTokenInput}
+                        placeholder="ghp_… or github_pat_…"
+                        onChange={(e) => setGithubTokenInput(e.target.value)}
+                      />
+                      <p className="settings-desc gh-secure-hint">
+                        {s.githubPatHint ??
+                          "Token is stored securely on device and never sent to the AI model."}
+                      </p>
+                      <button
+                        className="settings-btn primary gh-connect-btn"
+                        disabled={githubBusy || !githubTokenInput.trim()}
+                        onClick={async () => {
+                          setGithubBusy(true);
+                          setGithubError(null);
+                          try {
+                            const st = await githubApi.connectPat(githubTokenInput.trim());
+                            setGithubStatus(st);
+                            setGithubTokenInput("");
+                            onNotify(s.githubConnected ?? "GitHub connected");
+                          } catch (e) {
+                            setGithubError(String(e));
+                          } finally {
+                            setGithubBusy(false);
+                          }
+                        }}
+                      >
+                        <Github size={16} />
+                        {githubBusy
+                          ? settings.language === "ru"
+                            ? "Проверка…"
+                            : "Verifying…"
+                          : s.githubConnect ?? "Connect GitHub"}
+                      </button>
+                    </div>
                   </div>
                 ) : (
-                  <div className="settings-card">
-                    <label className="settings-label">
-                      {s.githubPatLabel ?? "Fine-grained or classic Personal Access Token"}
-                    </label>
-                    <input
-                      className="settings-input"
-                      type="password"
-                      value={githubTokenInput}
-                      placeholder="ghp_… or github_pat_…"
-                      onChange={(e) => setGithubTokenInput(e.target.value)}
-                    />
-                    <p className="settings-desc">
-                      {s.githubPatHint ??
-                        "Create a PAT on GitHub → Settings → Developer settings. Recommended scopes: repo, workflow, read:user. Token is stored securely and never sent to the AI model."}
-                    </p>
-                    <button
-                      className="settings-btn primary"
-                      disabled={githubBusy || !githubTokenInput.trim()}
-                      onClick={async () => {
-                        setGithubBusy(true);
-                        setGithubError(null);
-                        try {
-                          const st = await githubApi.connectPat(githubTokenInput.trim());
-                          setGithubStatus(st);
-                          setGithubTokenInput("");
-                          onNotify(s.githubConnected ?? "GitHub connected");
-                        } catch (e) {
-                          setGithubError(String(e));
-                        } finally {
-                          setGithubBusy(false);
-                        }
-                      }}
-                    >
-                      {s.githubConnect ?? "Connect GitHub"}
-                    </button>
+                  <div className="gh-connected-card">
+                    <div className="gh-profile-row">
+                      {githubStatus.avatarUrl ? (
+                        <img
+                          className="gh-avatar"
+                          src={githubStatus.avatarUrl}
+                          alt=""
+                          width={48}
+                          height={48}
+                        />
+                      ) : (
+                        <div className="gh-avatar gh-avatar-fallback">
+                          <Github size={22} />
+                        </div>
+                      )}
+                      <div className="gh-profile-meta">
+                        <div className="gh-profile-name">
+                          {githubStatus.name || githubStatus.login}
+                        </div>
+                        <div className="gh-profile-login">@{githubStatus.login}</div>
+                        <span className="gh-badge-connected">Connected</span>
+                      </div>
+                    </div>
+                    {githubStatus.htmlUrl && (
+                      <a
+                        className="gh-profile-link"
+                        href={githubStatus.htmlUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {githubStatus.htmlUrl}
+                      </a>
+                    )}
+                    <div className="gh-caps-grid">
+                      {["Repositories", "Pull Requests", "Issues", "Actions"].map((cap) => (
+                        <div key={cap} className="gh-cap-chip">
+                          {cap}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="gh-actions-row">
+                      <button
+                        className="settings-btn"
+                        disabled={githubBusy}
+                        onClick={async () => {
+                          setGithubBusy(true);
+                          setGithubError(null);
+                          try {
+                            const st = await githubApi.loadSession();
+                            setGithubStatus(st);
+                            onNotify(s.githubRechecked ?? "GitHub status refreshed");
+                          } catch (e) {
+                            setGithubError(String(e));
+                          } finally {
+                            setGithubBusy(false);
+                          }
+                        }}
+                      >
+                        {s.githubRecheck ?? "Recheck"}
+                      </button>
+                      <button
+                        className="settings-btn danger"
+                        disabled={githubBusy}
+                        onClick={async () => {
+                          if (
+                            !window.confirm(
+                              settings.language === "ru"
+                                ? "Отключить GitHub-аккаунт?"
+                                : "Disconnect GitHub account?"
+                            )
+                          ) {
+                            return;
+                          }
+                          setGithubBusy(true);
+                          setGithubError(null);
+                          try {
+                            await githubApi.disconnect();
+                            setGithubStatus({
+                              connected: false,
+                              login: null,
+                              name: null,
+                              avatarUrl: null,
+                              htmlUrl: null,
+                              authType: null,
+                              scopes: [],
+                            });
+                            onNotify(s.githubDisconnected ?? "GitHub disconnected");
+                          } catch (e) {
+                            setGithubError(String(e));
+                          } finally {
+                            setGithubBusy(false);
+                          }
+                        }}
+                      >
+                        {s.githubDisconnect ?? "Disconnect"}
+                      </button>
+                    </div>
                   </div>
                 )}
 
                 {githubError && (
-                  <div className="settings-error" style={{ marginTop: 8 }}>
-                    {githubError}
-                  </div>
+                  <div className="settings-error gh-error">{githubError}</div>
                 )}
+              </section>
+            )}
 
-                <div style={{ marginTop: 12 }}>
-                  <button
-                    className="settings-btn"
-                    disabled={githubBusy}
-                    onClick={async () => {
-                      setGithubBusy(true);
-                      setGithubError(null);
-                      try {
-                        const st = await githubApi.loadSession();
-                        setGithubStatus(st);
-                        onNotify(s.githubRechecked ?? "GitHub status refreshed");
-                      } catch (e) {
-                        setGithubError(String(e));
-                      } finally {
-                        setGithubBusy(false);
+          {(q || category === "gittools") &&
+            (!q || "git install version path tools".includes(q)) && (
+              <section className="settings-section">
+                <div className="settings-section-head">
+                  <h3>{s.catGitTools ?? "Git & Tools"}</h3>
+                  <p className="settings-desc">
+                    {settings.language === "ru"
+                      ? "Локальный Git необходим для clone, commit, push и публикации проектов."
+                      : "Local Git is required for clone, commit, push and publishing projects."}
+                  </p>
+                </div>
+                <div className="gh-connected-card">
+                  <div className="git-env-row">
+                    <span className="settings-label">Status</span>
+                    <span
+                      className={
+                        gitEnvStatus?.available
+                          ? "gh-badge-connected"
+                          : "gh-badge-missing"
                       }
-                    }}
-                  >
-                    {s.githubRecheck ?? "Recheck connection"}
-                  </button>
+                    >
+                      {gitEnvStatus?.available
+                        ? settings.language === "ru"
+                          ? "Установлен"
+                          : "Installed"
+                        : settings.language === "ru"
+                          ? "Не найден"
+                          : "Not installed"}
+                    </span>
+                  </div>
+                  {gitEnvStatus?.version && (
+                    <div className="git-env-row">
+                      <span className="settings-label">Version</span>
+                      <code>{gitEnvStatus.version}</code>
+                    </div>
+                  )}
+                  {gitEnvStatus?.path && (
+                    <div className="git-env-row">
+                      <span className="settings-label">Path</span>
+                      <code className="git-path">{gitEnvStatus.path}</code>
+                    </div>
+                  )}
+                  {!gitEnvStatus?.available && gitEnvStatus?.installHint && (
+                    <p className="settings-desc">{gitEnvStatus.installHint}</p>
+                  )}
+                  {gitEnvStatus?.installCommand && !gitEnvStatus.available && (
+                    <code className="git-install-cmd">{gitEnvStatus.installCommand}</code>
+                  )}
+                  <div className="gh-actions-row">
+                    <button
+                      className="settings-btn"
+                      disabled={gitEnvBusy}
+                      onClick={async () => {
+                        setGitEnvBusy(true);
+                        try {
+                          setGitEnvStatus(await gitEnvApi.check());
+                        } finally {
+                          setGitEnvBusy(false);
+                        }
+                      }}
+                    >
+                      {settings.language === "ru" ? "Проверить снова" : "Check Again"}
+                    </button>
+                    {!gitEnvStatus?.available && (
+                      <button
+                        className="settings-btn primary"
+                        disabled={gitEnvBusy}
+                        onClick={async () => {
+                          setGitEnvBusy(true);
+                          try {
+                            const st = await gitEnvApi.tryInstall();
+                            setGitEnvStatus(st);
+                            onNotify(
+                              st.available
+                                ? settings.language === "ru"
+                                  ? "Git установлен"
+                                  : "Git installed"
+                                : settings.language === "ru"
+                                  ? "Следуйте инструкции по установке Git"
+                                  : "Follow the Git install instructions"
+                            );
+                          } catch (e) {
+                            onNotify(String(e));
+                          } finally {
+                            setGitEnvBusy(false);
+                          }
+                        }}
+                      >
+                        {settings.language === "ru" ? "Установить Git" : "Install Git"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </section>
             )}
