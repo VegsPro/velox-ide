@@ -118,8 +118,12 @@ fn strip_html(html: &str) -> String {
 fn decode_ddg_redirect(href: &str) -> String {
     // DuckDuckGo result links often look like //duckduckgo.com/l/?uddg=<urlencoded>
     if let Ok(u) = Url::parse(href) {
-        if let Some(uddg) = u.query_pairs().find(|(k, _)| k == "uddg").map(|(_, v)| v.into_owned()) {
-            return urlencoding::decode(&uddg).unwrap_or(uddg.into()).into_owned();
+        if let Some((_, v)) = u.query_pairs().find(|(k, _)| k == "uddg") {
+            let uddg = v.into_owned();
+            return match urlencoding::decode(&uddg) {
+                Ok(decoded) => decoded.into_owned(),
+                Err(_) => uddg,
+            };
         }
     }
     if href.starts_with("//") {
