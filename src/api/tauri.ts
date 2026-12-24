@@ -124,6 +124,62 @@ export const gitApi = {
     invoke<void>("git_discard", { rootPath, filePath, untracked }),
   commit: (rootPath: string, message: string) =>
     invoke<string>("git_commit", { rootPath, message }),
+  remoteInfo: (rootPath: string) =>
+    invoke<{
+      isRepo: boolean;
+      branch: string;
+      remotes: Array<{ name: string; url: string }>;
+      upstream: string | null;
+      ahead: number;
+      behind: number;
+    }>("git_remote_info", { rootPath }),
+  init: (rootPath: string) =>
+    invoke<{ ok: boolean; stdout: string; stderr: string }>("git_init", { rootPath }),
+  setRemote: (rootPath: string, name: string, url: string) =>
+    invoke<{ ok: boolean; stdout: string; stderr: string }>("git_set_remote", {
+      rootPath,
+      name,
+      url,
+    }),
+  push: (
+    rootPath: string,
+    remote?: string,
+    branch?: string,
+    setUpstream?: boolean,
+    force?: boolean
+  ) =>
+    invoke<{ ok: boolean; stdout: string; stderr: string }>("git_push", {
+      rootPath,
+      remote,
+      branch,
+      setUpstream,
+      force,
+    }),
+  pull: (rootPath: string, remote?: string, branch?: string) =>
+    invoke<{ ok: boolean; stdout: string; stderr: string }>("git_pull", {
+      rootPath,
+      remote,
+      branch,
+    }),
+  fetch: (rootPath: string, remote?: string) =>
+    invoke<{ ok: boolean; stdout: string; stderr: string }>("git_fetch", {
+      rootPath,
+      remote,
+    }),
+  clone: (url: string, targetDir: string, token?: string) =>
+    invoke<{ ok: boolean; stdout: string; stderr: string }>("git_clone", {
+      url,
+      targetDir,
+      token,
+    }),
+  checkoutBranch: (rootPath: string, branch: string, create?: boolean) =>
+    invoke<{ ok: boolean; stdout: string; stderr: string }>("git_checkout_branch", {
+      rootPath,
+      branch,
+      create,
+    }),
+  currentRemoteUrl: (rootPath: string, remote?: string) =>
+    invoke<string | null>("git_current_remote_url", { rootPath, remote }),
 };
 
 export const lspApi = {
@@ -328,4 +384,177 @@ export const updaterApi = {
   checkGithub: () => invoke<UpdateCheckResult>("updater_check_github"),
   downloadAndInstall: (downloadUrl: string, assetName: string) =>
     invoke<void>("updater_download_and_install", { downloadUrl, assetName }),
+};
+
+export type GithubAuthStatus = {
+  connected: boolean;
+  login: string | null;
+  name: string | null;
+  avatarUrl: string | null;
+  htmlUrl: string | null;
+  authType: string | null;
+  scopes: string[];
+};
+
+export const githubApi = {
+  loadSession: () => invoke<GithubAuthStatus>("github_load_session"),
+  connectPat: (token: string) =>
+    invoke<GithubAuthStatus>("github_connect_pat", { req: { token } }),
+  disconnect: () => invoke<void>("github_disconnect"),
+  authStatus: () => invoke<GithubAuthStatus>("github_auth_status"),
+  listRepos: (page?: number, perPage?: number) =>
+    invoke<unknown>("github_list_repos", { page, perPage }),
+  searchRepos: (query: string) =>
+    invoke<unknown>("github_search_repos", { query }),
+  getRepo: (owner: string, repo: string) =>
+    invoke<unknown>("github_get_repo", { owner, repo }),
+  createRepo: (req: {
+    name: string;
+    description?: string;
+    private?: boolean;
+    autoInit?: boolean;
+    gitignoreTemplate?: string;
+    licenseTemplate?: string;
+  }) => invoke<unknown>("github_create_repo", { req }),
+  deleteRepo: (owner: string, repo: string, confirm: boolean) =>
+    invoke<unknown>("github_delete_repo", { owner, repo, confirm }),
+  getFile: (owner: string, repo: string, path: string, refName?: string) =>
+    invoke<unknown>("github_get_file", {
+      req: { owner, repo, path, refName },
+    }),
+  getDirectory: (owner: string, repo: string, path?: string, refName?: string) =>
+    invoke<unknown>("github_get_directory", { owner, repo, path, refName }),
+  upsertFile: (req: {
+    owner: string;
+    repo: string;
+    path: string;
+    content: string;
+    message: string;
+    branch?: string;
+    sha?: string;
+  }) => invoke<unknown>("github_upsert_file", { req }),
+  deleteFile: (
+    owner: string,
+    repo: string,
+    path: string,
+    message: string,
+    sha: string,
+    branch?: string
+  ) =>
+    invoke<unknown>("github_delete_file", {
+      owner,
+      repo,
+      path,
+      message,
+      sha,
+      branch,
+    }),
+  listBranches: (owner: string, repo: string) =>
+    invoke<unknown>("github_list_branches", { owner, repo }),
+  createBranch: (
+    owner: string,
+    repo: string,
+    branch: string,
+    fromRef?: string
+  ) =>
+    invoke<unknown>("github_create_branch", {
+      req: { owner, repo, branch, fromRef },
+    }),
+  deleteBranch: (
+    owner: string,
+    repo: string,
+    branch: string,
+    confirm: boolean
+  ) => invoke<unknown>("github_delete_branch", { owner, repo, branch, confirm }),
+  listCommits: (owner: string, repo: string, sha?: string, perPage?: number) =>
+    invoke<unknown>("github_list_commits", { owner, repo, sha, perPage }),
+  getCommit: (owner: string, repo: string, sha: string) =>
+    invoke<unknown>("github_get_commit", { owner, repo, sha }),
+  listIssues: (owner: string, repo: string, stateFilter?: string) =>
+    invoke<unknown>("github_list_issues", { owner, repo, stateFilter }),
+  createIssue: (req: {
+    owner: string;
+    repo: string;
+    title: string;
+    body?: string;
+    labels?: string[];
+    assignees?: string[];
+  }) => invoke<unknown>("github_create_issue", { req }),
+  updateIssue: (
+    owner: string,
+    repo: string,
+    issueNumber: number,
+    title?: string,
+    body?: string,
+    stateValue?: string
+  ) =>
+    invoke<unknown>("github_update_issue", {
+      owner,
+      repo,
+      issueNumber,
+      title,
+      body,
+      stateValue,
+    }),
+  commentIssue: (
+    owner: string,
+    repo: string,
+    issueNumber: number,
+    body: string
+  ) =>
+    invoke<unknown>("github_comment_issue", {
+      owner,
+      repo,
+      issueNumber,
+      body,
+    }),
+  listPullRequests: (owner: string, repo: string, stateFilter?: string) =>
+    invoke<unknown>("github_list_pull_requests", { owner, repo, stateFilter }),
+  getPullRequest: (owner: string, repo: string, number: number) =>
+    invoke<unknown>("github_get_pull_request", { owner, repo, number }),
+  createPullRequest: (req: {
+    owner: string;
+    repo: string;
+    title: string;
+    body?: string;
+    head: string;
+    base: string;
+    draft?: boolean;
+  }) => invoke<unknown>("github_create_pull_request", { req }),
+  mergePullRequest: (
+    owner: string,
+    repo: string,
+    number: number,
+    confirm: boolean,
+    mergeMethod?: string
+  ) =>
+    invoke<unknown>("github_merge_pull_request", {
+      owner,
+      repo,
+      number,
+      confirm,
+      mergeMethod,
+    }),
+  listWorkflowRuns: (owner: string, repo: string, perPage?: number) =>
+    invoke<unknown>("github_list_workflow_runs", { owner, repo, perPage }),
+  getWorkflowRun: (owner: string, repo: string, runId: number) =>
+    invoke<unknown>("github_get_workflow_run", { owner, repo, runId }),
+  getWorkflowLogs: (owner: string, repo: string, runId: number) =>
+    invoke<unknown>("github_get_workflow_logs", { owner, repo, runId }),
+  rerunWorkflow: (
+    owner: string,
+    repo: string,
+    runId: number,
+    confirm: boolean
+  ) =>
+    invoke<unknown>("github_rerun_workflow", { owner, repo, runId, confirm }),
+  cancelWorkflow: (
+    owner: string,
+    repo: string,
+    runId: number,
+    confirm: boolean
+  ) =>
+    invoke<unknown>("github_cancel_workflow", { owner, repo, runId, confirm }),
+  agentContext: (owner?: string, repo?: string) =>
+    invoke<unknown>("github_agent_context", { owner, repo }),
 };

@@ -172,6 +172,16 @@ export interface IdeStrings {
   catLayout: string;
   catTerminal: string;
   catAi: string;
+  catGithub: string;
+  githubDesc: string;
+  githubConnect: string;
+  githubDisconnect: string;
+  githubConnected: string;
+  githubDisconnected: string;
+  githubPatLabel: string;
+  githubPatHint: string;
+  githubRecheck: string;
+  githubRechecked: string;
   catProxy: string;
   catLsp: string;
   catUpdates: string;

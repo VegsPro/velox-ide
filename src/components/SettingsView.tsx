@@ -5,6 +5,7 @@ import {
   FileJson,
   FolderTree,
   Globe,
+  Github,
   Image,
   Layout,
   Paintbrush,
@@ -17,7 +18,8 @@ import {
   Terminal,
   Type,
 } from "lucide-react";
-import { lspApi, pickBackgroundImageFile, proxyApi, settingsApi } from "../api/tauri";
+import { lspApi, pickBackgroundImageFile, proxyApi, settingsApi, githubApi, type GithubAuthStatus} from "../api/tauri";
+// githubApi imported below if needed
 import {
   CUSTOM_CSS_PRESETS,
   THEME_PRESETS,
@@ -66,6 +68,7 @@ type SettingsCategory =
   | "layout"
   | "terminal"
   | "ai"
+  | "github"
   | "proxy"
   | "lsp"
   | "updates"
@@ -155,6 +158,10 @@ export function SettingsView({
   onNotify,
 }: SettingsViewProps) {
   const [category, setCategory] = useState<SettingsCategory>("appearance");
+  const [githubStatus, setGithubStatus] = useState<GithubAuthStatus | null>(null);
+  const [githubTokenInput, setGithubTokenInput] = useState("");
+  const [githubBusy, setGithubBusy] = useState(false);
+  const [githubError, setGithubError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [settingsPath, setSettingsPath] = useState<string>(
     "~/.velox-ide/settings.json"
@@ -301,6 +308,7 @@ export function SettingsView({
     { id: "layout", label: s.catLayout, icon: <Layout size={15} /> },
     { id: "terminal", label: s.catTerminal, icon: <Terminal size={15} /> },
     { id: "ai", label: s.catAi, icon: <Sparkles size={15} /> },
+    { id: "github", label: s.catGithub ?? "GitHub", icon: <Github size={15} /> },
     { id: "proxy", label: s.catProxy, icon: <Globe size={15} /> },
     { id: "lsp", label: s.catLsp, icon: <Cpu size={15} /> },
     { id: "updates", label: s.catUpdates, icon: <Download size={15} /> },
@@ -1629,6 +1637,141 @@ export function SettingsView({
                       patch("aiFimDelayMs", Number(e.target.value))
                     }
                   />
+                </div>
+              </section>
+            )}
+
+          {(q || category === "github") &&
+            (!q ||
+              "github token connect disconnect".includes(q)) && (
+              <section className="settings-section">
+                <div className="settings-section-head">
+                  <h3>{s.catGithub ?? "GitHub"}</h3>
+                  <p className="settings-desc">
+                    {s.githubDesc ??
+                      "Connect your GitHub account so the AI Agent can manage repositories, issues, PRs and Actions."}
+                  </p>
+                </div>
+
+                {githubStatus?.connected ? (
+                  <div className="settings-card" style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                    {githubStatus.avatarUrl ? (
+                      <img
+                        src={githubStatus.avatarUrl}
+                        alt=""
+                        width={40}
+                        height={40}
+                        style={{ borderRadius: 20 }}
+                      />
+                    ) : (
+                      <Github size={32} />
+                    )}
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 600 }}>
+                        {githubStatus.name || githubStatus.login}
+                      </div>
+                      <div className="settings-desc">
+                        @{githubStatus.login} · {githubStatus.authType}
+                      </div>
+                      {githubStatus.htmlUrl && (
+                        <a href={githubStatus.htmlUrl} target="_blank" rel="noreferrer">
+                          {githubStatus.htmlUrl}
+                        </a>
+                      )}
+                    </div>
+                    <button
+                      className="settings-btn"
+                      disabled={githubBusy}
+                      onClick={async () => {
+                        setGithubBusy(true);
+                        setGithubError(null);
+                        try {
+                          await githubApi.disconnect();
+                          setGithubStatus({
+                            connected: false,
+                            login: null,
+                            name: null,
+                            avatarUrl: null,
+                            htmlUrl: null,
+                            authType: null,
+                            scopes: [],
+                          });
+                          onNotify(s.githubDisconnected ?? "GitHub disconnected");
+                        } catch (e) {
+                          setGithubError(String(e));
+                        } finally {
+                          setGithubBusy(false);
+                        }
+                      }}
+                    >
+                      {s.githubDisconnect ?? "Disconnect"}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="settings-card">
+                    <label className="settings-label">
+                      {s.githubPatLabel ?? "Fine-grained or classic Personal Access Token"}
+                    </label>
+                    <input
+                      className="settings-input"
+                      type="password"
+                      value={githubTokenInput}
+                      placeholder="ghp_… or github_pat_…"
+                      onChange={(e) => setGithubTokenInput(e.target.value)}
+                    />
+                    <p className="settings-desc">
+                      {s.githubPatHint ??
+                        "Create a PAT on GitHub → Settings → Developer settings. Recommended scopes: repo, workflow, read:user. Token is stored securely and never sent to the AI model."}
+                    </p>
+                    <button
+                      className="settings-btn primary"
+                      disabled={githubBusy || !githubTokenInput.trim()}
+                      onClick={async () => {
+                        setGithubBusy(true);
+                        setGithubError(null);
+                        try {
+                          const st = await githubApi.connectPat(githubTokenInput.trim());
+                          setGithubStatus(st);
+                          setGithubTokenInput("");
+                          onNotify(s.githubConnected ?? "GitHub connected");
+                        } catch (e) {
+                          setGithubError(String(e));
+                        } finally {
+                          setGithubBusy(false);
+                        }
+                      }}
+                    >
+                      {s.githubConnect ?? "Connect GitHub"}
+                    </button>
+                  </div>
+                )}
+
+                {githubError && (
+                  <div className="settings-error" style={{ marginTop: 8 }}>
+                    {githubError}
+                  </div>
+                )}
+
+                <div style={{ marginTop: 12 }}>
+                  <button
+                    className="settings-btn"
+                    disabled={githubBusy}
+                    onClick={async () => {
+                      setGithubBusy(true);
+                      setGithubError(null);
+                      try {
+                        const st = await githubApi.loadSession();
+                        setGithubStatus(st);
+                        onNotify(s.githubRechecked ?? "GitHub status refreshed");
+                      } catch (e) {
+                        setGithubError(String(e));
+                      } finally {
+                        setGithubBusy(false);
+                      }
+                    }}
+                  >
+                    {s.githubRecheck ?? "Recheck connection"}
+                  </button>
                 </div>
               </section>
             )}

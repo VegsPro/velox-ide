@@ -27,6 +27,8 @@ pub struct ProxyConfig {
     pub scope_mcp: bool,
     #[serde(default = "default_true")]
     pub scope_updater: bool,
+    #[serde(default = "default_true")]
+    pub scope_github: bool,
 }
 
 fn default_protocol() -> String {
@@ -54,6 +56,7 @@ impl Default for ProxyConfig {
             scope_ai: true,
             scope_mcp: true,
             scope_updater: true,
+            scope_github: true,
         }
     }
 }
@@ -63,6 +66,7 @@ pub enum ProxyScope {
     Ai,
     Mcp,
     Updater,
+    Github,
     Always,
 }
 
@@ -138,6 +142,7 @@ pub fn build_client_with_config(
         ProxyScope::Ai => cfg.scope_ai,
         ProxyScope::Mcp => cfg.scope_mcp,
         ProxyScope::Updater => cfg.scope_updater,
+        ProxyScope::Github => cfg.scope_github,
         ProxyScope::Always => true,
     };
 

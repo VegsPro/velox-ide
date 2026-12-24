@@ -2,6 +2,7 @@ mod ai;
 mod collab;
 mod fs_ops;
 mod git;
+mod github;
 mod java;
 mod lsp;
 mod mcp;
@@ -13,6 +14,7 @@ mod updater;
 
 use ai::AiState;
 use collab::CollabState;
+use github::GithubState;
 use java::JavaRunState;
 use lsp::LspState;
 use mcp::McpState;
@@ -32,6 +34,7 @@ pub fn run() {
         .manage(CollabState::new())
         .manage(JavaRunState::new())
         .manage(PythonRunState::new())
+        .manage(GithubState::new())
         .invoke_handler(tauri::generate_handler![
             fs_ops::list_directory,
             fs_ops::read_file_content,
@@ -58,6 +61,15 @@ pub fn run() {
             git::git_stage_all,
             git::git_discard,
             git::git_commit,
+            git::git_remote_info,
+            git::git_init,
+            git::git_set_remote,
+            git::git_push,
+            git::git_pull,
+            git::git_fetch,
+            git::git_clone,
+            git::git_checkout_branch,
+            git::git_current_remote_url,
             lsp::lsp_start,
             lsp::lsp_stop,
             lsp::lsp_status,
@@ -98,6 +110,38 @@ pub fn run() {
             updater::updater_current_version,
             updater::updater_check_github,
             updater::updater_download_and_install,
+            github::github_load_session,
+            github::github_connect_pat,
+            github::github_disconnect,
+            github::github_auth_status,
+            github::github_list_repos,
+            github::github_search_repos,
+            github::github_get_repo,
+            github::github_create_repo,
+            github::github_delete_repo,
+            github::github_get_file,
+            github::github_get_directory,
+            github::github_upsert_file,
+            github::github_delete_file,
+            github::github_list_branches,
+            github::github_create_branch,
+            github::github_delete_branch,
+            github::github_list_commits,
+            github::github_get_commit,
+            github::github_list_issues,
+            github::github_create_issue,
+            github::github_update_issue,
+            github::github_comment_issue,
+            github::github_list_pull_requests,
+            github::github_get_pull_request,
+            github::github_create_pull_request,
+            github::github_merge_pull_request,
+            github::github_list_workflow_runs,
+            github::github_get_workflow_run,
+            github::github_get_workflow_logs,
+            github::github_rerun_workflow,
+            github::github_cancel_workflow,
+            github::github_agent_context,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Velox IDE");

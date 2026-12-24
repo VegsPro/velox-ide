@@ -20,7 +20,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { aiApi, fsApi, mcpApi } from "../api/tauri";
+import { aiApi, fsApi, mcpApi, githubApi, gitApi } from "../api/tauri";
 import type {
   EditorTab,
   LspDiagnosticItem,
@@ -258,6 +258,324 @@ const BUILTIN_TOOLS = [
           command: { type: "string" },
         },
         required: ["command"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_auth_status",
+      description: "Check whether GitHub is connected and return the authenticated user.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_list_repos",
+      description: "List repositories for the connected GitHub account.",
+      parameters: {
+        type: "object",
+        properties: {
+          page: { type: "number" },
+          perPage: { type: "number" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_search_repos",
+      description: "Search GitHub repositories by query.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_get_repo",
+      description: "Get details of a GitHub repository.",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+        },
+        required: ["owner", "repo"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_create_repo",
+      description: "Create a new GitHub repository for the authenticated user.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          description: { type: "string" },
+          private: { type: "boolean" },
+          autoInit: { type: "boolean" },
+        },
+        required: ["name"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_get_file",
+      description: "Read a file from a GitHub repository (returns decoded text when possible).",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+          path: { type: "string" },
+          refName: { type: "string" },
+        },
+        required: ["owner", "repo", "path"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_list_branches",
+      description: "List branches of a GitHub repository.",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+        },
+        required: ["owner", "repo"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_create_branch",
+      description: "Create a branch in a GitHub repository.",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+          branch: { type: "string" },
+          fromRef: { type: "string" },
+        },
+        required: ["owner", "repo", "branch"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_list_commits",
+      description: "List recent commits of a repository or branch.",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+          sha: { type: "string" },
+          perPage: { type: "number" },
+        },
+        required: ["owner", "repo"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_get_commit",
+      description: "Get a single commit with file changes.",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+          sha: { type: "string" },
+        },
+        required: ["owner", "repo", "sha"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_list_issues",
+      description: "List issues in a repository.",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+          stateFilter: { type: "string", description: "open|closed|all" },
+        },
+        required: ["owner", "repo"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_create_issue",
+      description: "Create an issue in a repository.",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+          title: { type: "string" },
+          body: { type: "string" },
+        },
+        required: ["owner", "repo", "title"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_list_pull_requests",
+      description: "List pull requests in a repository.",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+          stateFilter: { type: "string" },
+        },
+        required: ["owner", "repo"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_create_pull_request",
+      description: "Create a pull request.",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+          title: { type: "string" },
+          body: { type: "string" },
+          head: { type: "string" },
+          base: { type: "string" },
+          draft: { type: "boolean" },
+        },
+        required: ["owner", "repo", "title", "head", "base"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_list_workflow_runs",
+      description: "List recent GitHub Actions workflow runs.",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+          perPage: { type: "number" },
+        },
+        required: ["owner", "repo"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_get_workflow_logs",
+      description: "Get jobs/logs summary for a workflow run (for analyzing failures).",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string" },
+          repo: { type: "string" },
+          runId: { type: "number" },
+        },
+        required: ["owner", "repo", "runId"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "git_remote_info",
+      description: "Get local git remote, branch, ahead/behind info for the open workspace.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "git_push_changes",
+      description: "Push the current branch to the remote (requires confirmation).",
+      parameters: {
+        type: "object",
+        properties: {
+          remote: { type: "string" },
+          branch: { type: "string" },
+          setUpstream: { type: "boolean" },
+          force: { type: "boolean" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "git_pull_changes",
+      description: "Pull updates from the remote into the current branch (requires confirmation).",
+      parameters: {
+        type: "object",
+        properties: {
+          remote: { type: "string" },
+          branch: { type: "string" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "git_clone_repo",
+      description: "Clone a GitHub repository into a local directory (requires confirmation).",
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string" },
+          targetDir: { type: "string" },
+        },
+        required: ["url", "targetDir"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "github_publish_project",
+      description: "Publish the current workspace to GitHub: ensure git repo, optionally create remote repo, set origin, commit and push. Requires confirmation.",
+      parameters: {
+        type: "object",
+        properties: {
+          repoName: { type: "string" },
+          description: { type: "string" },
+          private: { type: "boolean" },
+          commitMessage: { type: "string" },
+        },
       },
     },
   },
@@ -520,6 +838,227 @@ export function AiPanel({
         return `Exit code: ${res.exitCode}\nSTDOUT:\n${res.stdout.slice(0, 8000)}\nSTDERR:\n${res.stderr.slice(0, 4000)}`;
       }
 
+      if (name === "github_auth_status") {
+        const st = await githubApi.authStatus();
+        return JSON.stringify(st, null, 2);
+      }
+      if (name === "github_list_repos") {
+        const res = await githubApi.listRepos(
+          Number(args.page ?? 1),
+          Number(args.perPage ?? 30)
+        );
+        return JSON.stringify(res, null, 2).slice(0, 20000);
+      }
+      if (name === "github_search_repos") {
+        const res = await githubApi.searchRepos(String(args.query ?? ""));
+        return JSON.stringify(res, null, 2).slice(0, 20000);
+      }
+      if (name === "github_get_repo") {
+        const res = await githubApi.getRepo(
+          String(args.owner ?? ""),
+          String(args.repo ?? "")
+        );
+        return JSON.stringify(res, null, 2).slice(0, 16000);
+      }
+      if (name === "github_create_repo") {
+        const ok = await askCommandApproval(
+          `Create GitHub repo "${String(args.name ?? "")}" (private=${Boolean(args.private)})`
+        );
+        if (!ok) return "User denied creating repository.";
+        const res = await githubApi.createRepo({
+          name: String(args.name ?? ""),
+          description: args.description ? String(args.description) : undefined,
+          private: Boolean(args.private),
+          autoInit: Boolean(args.autoInit),
+        });
+        return JSON.stringify(res, null, 2);
+      }
+      if (name === "github_get_file") {
+        const res = await githubApi.getFile(
+          String(args.owner ?? ""),
+          String(args.repo ?? ""),
+          String(args.path ?? ""),
+          args.refName ? String(args.refName) : undefined
+        );
+        return JSON.stringify(res, null, 2).slice(0, 24000);
+      }
+      if (name === "github_list_branches") {
+        const res = await githubApi.listBranches(
+          String(args.owner ?? ""),
+          String(args.repo ?? "")
+        );
+        return JSON.stringify(res, null, 2).slice(0, 12000);
+      }
+      if (name === "github_create_branch") {
+        const res = await githubApi.createBranch(
+          String(args.owner ?? ""),
+          String(args.repo ?? ""),
+          String(args.branch ?? ""),
+          args.fromRef ? String(args.fromRef) : undefined
+        );
+        return JSON.stringify(res, null, 2);
+      }
+      if (name === "github_list_commits") {
+        const res = await githubApi.listCommits(
+          String(args.owner ?? ""),
+          String(args.repo ?? ""),
+          args.sha ? String(args.sha) : undefined,
+          args.perPage ? Number(args.perPage) : undefined
+        );
+        return JSON.stringify(res, null, 2).slice(0, 20000);
+      }
+      if (name === "github_get_commit") {
+        const res = await githubApi.getCommit(
+          String(args.owner ?? ""),
+          String(args.repo ?? ""),
+          String(args.sha ?? "")
+        );
+        return JSON.stringify(res, null, 2).slice(0, 24000);
+      }
+      if (name === "github_list_issues") {
+        const res = await githubApi.listIssues(
+          String(args.owner ?? ""),
+          String(args.repo ?? ""),
+          args.stateFilter ? String(args.stateFilter) : undefined
+        );
+        return JSON.stringify(res, null, 2).slice(0, 20000);
+      }
+      if (name === "github_create_issue") {
+        const ok = await askCommandApproval(
+          `Create issue "${String(args.title ?? "")}" in ${args.owner}/${args.repo}`
+        );
+        if (!ok) return "User denied creating issue.";
+        const res = await githubApi.createIssue({
+          owner: String(args.owner ?? ""),
+          repo: String(args.repo ?? ""),
+          title: String(args.title ?? ""),
+          body: args.body ? String(args.body) : undefined,
+        });
+        return JSON.stringify(res, null, 2);
+      }
+      if (name === "github_list_pull_requests") {
+        const res = await githubApi.listPullRequests(
+          String(args.owner ?? ""),
+          String(args.repo ?? ""),
+          args.stateFilter ? String(args.stateFilter) : undefined
+        );
+        return JSON.stringify(res, null, 2).slice(0, 20000);
+      }
+      if (name === "github_create_pull_request") {
+        const ok = await askCommandApproval(
+          `Create PR "${args.title}" ${args.head} → ${args.base} in ${args.owner}/${args.repo}`
+        );
+        if (!ok) return "User denied creating pull request.";
+        const res = await githubApi.createPullRequest({
+          owner: String(args.owner ?? ""),
+          repo: String(args.repo ?? ""),
+          title: String(args.title ?? ""),
+          body: args.body ? String(args.body) : undefined,
+          head: String(args.head ?? ""),
+          base: String(args.base ?? ""),
+          draft: Boolean(args.draft),
+        });
+        return JSON.stringify(res, null, 2);
+      }
+      if (name === "github_list_workflow_runs") {
+        const res = await githubApi.listWorkflowRuns(
+          String(args.owner ?? ""),
+          String(args.repo ?? ""),
+          args.perPage ? Number(args.perPage) : undefined
+        );
+        return JSON.stringify(res, null, 2).slice(0, 20000);
+      }
+      if (name === "github_get_workflow_logs") {
+        const res = await githubApi.getWorkflowLogs(
+          String(args.owner ?? ""),
+          String(args.repo ?? ""),
+          Number(args.runId ?? 0)
+        );
+        return JSON.stringify(res, null, 2).slice(0, 24000);
+      }
+      if (name === "git_remote_info") {
+        if (!workspacePath) return "No workspace folder open.";
+        const res = await gitApi.remoteInfo(workspacePath);
+        return JSON.stringify(res, null, 2);
+      }
+      if (name === "git_push_changes") {
+        if (!workspacePath) return "No workspace folder open.";
+        const ok = await askCommandApproval(
+          `Push to remote${args.force ? " (force-with-lease)" : ""}`
+        );
+        if (!ok) return "User denied push.";
+        const res = await gitApi.push(
+          workspacePath,
+          args.remote ? String(args.remote) : undefined,
+          args.branch ? String(args.branch) : undefined,
+          Boolean(args.setUpstream),
+          Boolean(args.force)
+        );
+        return JSON.stringify(res, null, 2);
+      }
+      if (name === "git_pull_changes") {
+        if (!workspacePath) return "No workspace folder open.";
+        const ok = await askCommandApproval("Pull from remote (may change local files)");
+        if (!ok) return "User denied pull.";
+        const res = await gitApi.pull(
+          workspacePath,
+          args.remote ? String(args.remote) : undefined,
+          args.branch ? String(args.branch) : undefined
+        );
+        return JSON.stringify(res, null, 2);
+      }
+      if (name === "git_clone_repo") {
+        const url = String(args.url ?? "");
+        const targetDir = String(args.targetDir ?? "");
+        const ok = await askCommandApproval(`Clone ${url} → ${targetDir}`);
+        if (!ok) return "User denied clone.";
+        // Pass token only via backend if connected — frontend does not read token
+        const res = await gitApi.clone(url, targetDir);
+        return JSON.stringify(res, null, 2);
+      }
+      if (name === "github_publish_project") {
+        if (!workspacePath) return "No workspace folder open.";
+        const repoName =
+          String(args.repoName ?? "") ||
+          workspacePath.split("/").filter(Boolean).pop() ||
+          "project";
+        const ok = await askCommandApproval(
+          `Publish workspace to GitHub repo "${repoName}" (commit + push)`
+        );
+        if (!ok) return "User denied publish.";
+        const steps: string[] = [];
+        const remoteInfo = await gitApi.remoteInfo(workspacePath);
+        if (!remoteInfo.isRepo) {
+          const initRes = await gitApi.init(workspacePath);
+          steps.push(`git init: ${initRes.ok ? "ok" : initRes.stderr}`);
+        }
+        const status = await gitApi.status(workspacePath);
+        if (status.files.length > 0) {
+          await gitApi.stageAll(workspacePath);
+          const msg = String(args.commitMessage ?? "Publish from Velox IDE");
+          const commitRes = await gitApi.commit(workspacePath, msg);
+          steps.push(`commit: ${commitRes}`);
+        }
+        let remoteUrl = remoteInfo.remotes.find((r) => r.name === "origin")?.url;
+        if (!remoteUrl) {
+          const created = (await githubApi.createRepo({
+            name: repoName,
+            description: args.description ? String(args.description) : undefined,
+            private: Boolean(args.private),
+            autoInit: false,
+          })) as { html_url?: string; clone_url?: string; full_name?: string };
+          remoteUrl = created.clone_url || created.html_url;
+          steps.push(`created repo: ${created.full_name || remoteUrl}`);
+          if (remoteUrl) {
+            const setRes = await gitApi.setRemote(workspacePath, "origin", remoteUrl);
+            steps.push(`set remote: ${setRes.ok ? "ok" : setRes.stderr}`);
+          }
+        }
+        const pushRes = await gitApi.push(workspacePath, "origin", undefined, true, false);
+        steps.push(`push: ${pushRes.ok ? "ok" : pushRes.stderr || pushRes.stdout}`);
+        return JSON.stringify({ steps, remoteUrl, push: pushRes }, null, 2);
+      }
+
       // Route MCP tools: mcp__<serverId>__<toolName>
       if (name.startsWith("mcp__")) {
         const rest = name.slice("mcp__".length);
@@ -673,7 +1212,7 @@ export function AiPanel({
             workspacePath ?? "(none)"
           }. Active file: ${
             activeTab?.kind === "file" ? activeTab.path : "(none)"
-          }. Use tools to inspect files, edit code, search the project, or invoke connected MCP tools. Keep responses concise and accurate.`
+          }. Use tools to inspect files, edit code, search the project, manage GitHub (repos, issues, PRs, Actions, branches, commits), and local Git (status, push, pull, clone, publish). When GitHub is needed, call github_* tools; never invent repository contents. For destructive actions wait for user confirmation results. Keep responses concise and accurate.`
         : `You are Velox AI Assistant inside Velox IDE. Workspace root: ${
             workspacePath ?? "(none)"
           }. Answer clearly and concisely.`;

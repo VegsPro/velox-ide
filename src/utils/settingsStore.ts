@@ -113,6 +113,7 @@ export const DEFAULT_SETTINGS: VeloxSettings = {
     scopeAi: true,
     scopeMcp: true,
     scopeUpdater: true,
+    scopeGithub: true,
   },
   autoCheckUpdates: true,
 };

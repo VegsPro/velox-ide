@@ -197,6 +197,7 @@ export interface ProxySettings {
   scopeAi: boolean;
   scopeMcp: boolean;
   scopeUpdater: boolean;
+  scopeGithub: boolean;
 }
 
 export interface ProxyTestResult {
